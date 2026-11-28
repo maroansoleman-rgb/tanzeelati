@@ -2,24 +2,21 @@ package com.majedsoleman.tanzeelati
 
 import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 enum class DownloadOption { AUDIO_FAST, AUDIO_MP3, VIDEO_480, VIDEO_720 }
 
-data class ResolvedMedia(
-    val title: String,
-    val directUrl: String,
-    val ext: String,
-    val headers: Map<String, String>,
-    val isAudio: Boolean
-)
+data class SavedMedia(val uri: Uri, val displayName: String, val isAudio: Boolean)
 
 class ResolveException(message: String) : Exception(message)
 
@@ -28,98 +25,125 @@ object MediaResolver {
     @Volatile
     var ready = false
 
-    /** يجلب رابطاً مباشراً (فيديو أو صوت) يناسب الخيار، ليُنزَّل بعدها عبر DownloadManager. */
-    suspend fun resolve(pageUrl: String, option: DownloadOption): ResolvedMedia =
-        withContext(Dispatchers.IO) {
-            if (!ready) throw ResolveException("المستخرج لم يجهز بعد، انتظر لحظات وحاول مرة أخرى")
-            val request = YoutubeDLRequest(pageUrl).apply { addOption("--no-playlist") }
-            val info = YoutubeDL.getInstance().getInfo(request)
-            val title = info.title?.takeIf { it.isNotBlank() } ?: "video"
-            // نستبعد روابط القوائم المقطّعة (m3u8/mpd) لأن DownloadManager ما بيدعمها
-            val formats = info.formats.orEmpty().filter {
-                val u = it.url
-                !u.isNullOrBlank() && u.startsWith("http") &&
-                    !u.contains(".m3u8") && !u.contains(".mpd")
-            }
-
-            if (option == DownloadOption.AUDIO_FAST) {
-                val audio = formats
-                    .filter { it.vcodec == "none" && !it.acodec.isNullOrBlank() && it.acodec != "none" }
-                    .maxByOrNull { it.abr }
-                    ?: throw ResolveException("لا يوجد مسار صوت متاح لهذا الرابط")
-                return@withContext ResolvedMedia(
-                    title, audio.url!!, audio.ext ?: "m4a", audio.httpHeaders.orEmpty(), true
-                )
-            }
-
-            // فيديو متكامل (صورة + صوت) حتى يعمل مع DownloadManager بدون دمج
-            val limit = if (option == DownloadOption.VIDEO_480) 480 else 720
-            val progressive = formats.filter {
-                it.vcodec != "none" && it.acodec != "none" &&
-                    !it.vcodec.isNullOrBlank() && !it.acodec.isNullOrBlank()
-            }
-            val chosen = progressive.filter { it.height in 1..limit }.maxByOrNull { it.height }
-                ?: progressive.minByOrNull { it.height }
-                ?: info.url?.takeIf { it.isNotBlank() }?.let {
-                    return@withContext ResolvedMedia(title, it, info.ext ?: "mp4", emptyMap(), false)
-                }
-                ?: throw ResolveException("لا توجد صيغة فيديو متاحة لهذا الرابط")
-
-            ResolvedMedia(
-                title, chosen.url!!, chosen.ext ?: "mp4", chosen.httpHeaders.orEmpty(), false
-            )
+    private suspend fun awaitReady() {
+        repeat(40) {
+            if (ready) return
+            delay(500)
         }
+        if (!ready) throw ResolveException("المستخرج لم يجهز بعد، حاول مرة أخرى بعد لحظات")
+    }
 
-    /** تنزيل MP3 حقيقي بالتحويل عبر ffmpeg. يُحفظ في Music/Tanzeelati. */
-    suspend fun downloadMp3(
+    /**
+     * ينزّل الفيديو/الصوت عبر yt-dlp (مع الدمج بـ ffmpeg عند الحاجة)
+     * ثم يحفظه في Movies/Tanzeelati أو Music/Tanzeelati ويرجع رابطاً لفتحه.
+     */
+    suspend fun download(
         context: Context,
         pageUrl: String,
+        option: DownloadOption,
         onProgress: (Int) -> Unit
-    ): String = withContext(Dispatchers.IO) {
-        if (!ready) throw ResolveException("المستخرج لم يجهز بعد، انتظر لحظات وحاول مرة أخرى")
-        val tmpDir = File(context.cacheDir, "mp3_tmp").apply {
+    ): SavedMedia = withContext(Dispatchers.IO) {
+        awaitReady()
+        val tmpDir = File(context.cacheDir, "dl_tmp").apply {
             deleteRecursively()
             mkdirs()
         }
-        val request = YoutubeDLRequest(pageUrl).apply {
-            addOption("--no-playlist")
-            addOption("-x")
-            addOption("--audio-format", "mp3")
-            addOption("--audio-quality", "0")
-            addOption("-o", "${tmpDir.absolutePath}/%(title).80s.%(ext)s")
-        }
-        YoutubeDL.getInstance().execute(request) { progress, _, _ ->
-            onProgress(progress.toInt().coerceIn(0, 100))
-        }
-        val mp3 = tmpDir.listFiles { f -> f.extension == "mp3" }?.firstOrNull()
-            ?: throw ResolveException("فشل تحويل الملف إلى MP3")
         try {
-            saveToMusic(context, mp3)
+            val isAudio = option == DownloadOption.AUDIO_FAST || option == DownloadOption.AUDIO_MP3
+            val request = YoutubeDLRequest(pageUrl).apply {
+                addOption("--no-playlist")
+                addOption("--windows-filenames")
+                addOption("-o", "${tmpDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
+                when (option) {
+                    DownloadOption.VIDEO_480, DownloadOption.VIDEO_720 -> {
+                        val h = if (option == DownloadOption.VIDEO_480) 480 else 720
+                        addOption("-f", "bv*[height<=$h]+ba/b[height<=$h]/bv*+ba/b")
+                        addOption("-S", "vcodec:h264,res,acodec:aac")
+                        addOption("--merge-output-format", "mp4")
+                    }
+                    DownloadOption.AUDIO_FAST -> {
+                        addOption("-f", "ba[ext=m4a]/ba/b")
+                    }
+                    DownloadOption.AUDIO_MP3 -> {
+                        addOption("-f", "ba/b")
+                        addOption("-x")
+                        addOption("--audio-format", "mp3")
+                        addOption("--audio-quality", "0")
+                    }
+                }
+            }
+
+            YoutubeDL.getInstance().execute(request) { progress, _, _ ->
+                onProgress(progress.toInt().coerceIn(0, 100))
+            }
+
+            val file = tmpDir.listFiles()
+                ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+                ?.maxByOrNull { it.length() }
+                ?: throw ResolveException("لم يتم إنشاء ملف. قد يكون الرابط خاصاً أو غير مدعوم")
+
+            val uri = saveToPublic(context, file, isAudio)
+            SavedMedia(uri, file.name, isAudio)
         } finally {
             tmpDir.deleteRecursively()
         }
-        mp3.name
     }
 
-    private fun saveToMusic(context: Context, file: File) {
+    private fun mimeFor(file: File, isAudio: Boolean): String =
+        when (file.extension.lowercase(Locale.ROOT)) {
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "opus", "ogg" -> "audio/ogg"
+            "webm" -> if (isAudio) "audio/webm" else "video/webm"
+            "mkv" -> "video/x-matroska"
+            else -> if (isAudio) "audio/mp4" else "video/mp4"
+        }
+
+    private fun saveToPublic(context: Context, file: File, isAudio: Boolean): Uri {
+        val mime = mimeFor(file, isAudio)
+        val collection = if (isAudio) {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+        val publicDirName = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+        val resolver = context.contentResolver
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/${DownloadManagerHelper.SUB_DIR}")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(
+                    MediaStore.MediaColumns.RELATIVE_PATH,
+                    "$publicDirName/${DownloadManagerHelper.SUB_DIR}"
+                )
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = context.contentResolver.insert(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values
-            ) ?: throw ResolveException("تعذر حفظ الملف")
-            context.contentResolver.openOutputStream(uri)?.use { out ->
+            val uri = resolver.insert(collection, values)
+                ?: throw ResolveException("تعذر حفظ الملف على الجهاز")
+            resolver.openOutputStream(uri)?.use { out ->
                 file.inputStream().use { it.copyTo(out) }
-            }
+            } ?: throw ResolveException("تعذر حفظ الملف على الجهاز")
+            resolver.update(
+                uri,
+                ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) },
+                null, null
+            )
+            return uri
         } else {
             val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                Environment.getExternalStoragePublicDirectory(publicDirName),
                 DownloadManagerHelper.SUB_DIR
             ).apply { mkdirs() }
-            file.copyTo(File(dir, file.name), overwrite = true)
+            val dest = File(dir, file.name)
+            file.copyTo(dest, overwrite = true)
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, dest.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.DATA, dest.absolutePath)
+            }
+            return resolver.insert(collection, values)
+                ?: throw ResolveException("تعذر حفظ الملف على الجهاز")
         }
     }
 }
