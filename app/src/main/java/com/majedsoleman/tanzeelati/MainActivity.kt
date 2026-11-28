@@ -62,8 +62,11 @@ class MainActivity : AppCompatActivity() {
             }
             updateProgress(p)
             when (p.status) {
-                DownloadManager.STATUS_SUCCESSFUL ->
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    val doneUri = repository.contentUriFor(activeDownloadId)
                     finishDownload(downloadHelper.statusMessage(p), true)
+                    if (doneUri != null) showOpenButton(doneUri, false)
+                }
                 DownloadManager.STATUS_FAILED ->
                     finishDownload(downloadHelper.statusMessage(p), false)
                 else -> handler.postDelayed(this, 700)
@@ -232,27 +235,24 @@ class MainActivity : AppCompatActivity() {
             binding.tvProgress.text = "جارٍ تجهيز الرابط..."
             scope.launch {
                 try {
-                    if (option == DownloadOption.AUDIO_MP3) {
-                        val name = MediaResolver.downloadMp3(this@MainActivity, pageUrl) { pct ->
-                            runOnUiThread {
-                                binding.progressDownload.isIndeterminate = false
-                                binding.progressDownload.setProgressCompat(pct, true)
-                                binding.tvProgress.text = "$pct% - جارٍ التنزيل والتحويل إلى MP3..."
-                            }
+                    val saved = MediaResolver.download(this@MainActivity, pageUrl, option) { pct ->
+                        runOnUiThread {
+                            binding.progressDownload.isIndeterminate = false
+                            binding.progressDownload.setProgressCompat(pct, true)
+                            binding.tvProgress.text = "$pct% - جارٍ التنزيل..."
                         }
-                        finishDownload("تم حفظ $name في مجلد Music/Tanzeelati", true)
-                    } else {
-                        val media = MediaResolver.resolve(pageUrl, option)
-                        val name = uniqueName(downloadHelper.safeName(media.title, media.ext))
-                        startDownload(media.directUrl, name, media.headers)
                     }
+                    val where = if (saved.isAudio) "Music/Tanzeelati" else "Movies/Tanzeelati"
+                    finishDownload("اكتمل التنزيل. الملف في $where", true)
+                    showOpenButton(saved.uri, saved.isAudio)
                 } catch (e: ResolveException) {
                     finishDownload(e.message ?: "تعذر تجهيز الرابط", false)
                 } catch (e: Exception) {
-                    finishDownload(
-                        "تعذر استخراج الفيديو. قد يكون المنشور خاصاً أو محذوفاً، أو الرابط غير مدعوم.",
-                        false
-                    )
+                    val reason = e.message.orEmpty().lines()
+                        .lastOrNull { it.contains("ERROR", ignoreCase = true) }
+                        ?.take(160)
+                        ?: e.message.orEmpty().take(160)
+                    finishDownload("تعذر التنزيل. $reason", false)
                 }
             }
         }
@@ -345,6 +345,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideResult() {
         binding.tvResult.visibility = View.GONE
+        binding.btnOpenMedia.visibility = View.GONE
+    }
+
+    /** يظهر زر "فتح الفيديو/الموسيقى" بعد اكتمال التنزيل. */
+    private fun showOpenButton(uri: Uri, isAudio: Boolean) {
+        binding.btnOpenMedia.text = if (isAudio) "فتح الموسيقى" else "فتح الفيديو"
+        binding.btnOpenMedia.visibility = View.VISIBLE
+        binding.btnOpenMedia.setOnClickListener {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, if (isAudio) "audio/*" else "video/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                showResult("لا يوجد تطبيق لتشغيل هذا الملف", false)
+            }
+        }
     }
 
     private fun openTelegram() {
