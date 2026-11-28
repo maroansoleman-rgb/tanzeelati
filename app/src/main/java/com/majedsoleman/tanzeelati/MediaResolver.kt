@@ -36,15 +36,20 @@ object MediaResolver {
     /**
      * ينزّل الفيديو/الصوت عبر yt-dlp (مع الدمج بـ ffmpeg عند الحاجة)
      * ثم يحفظه في Movies/Tanzeelati أو Music/Tanzeelati ويرجع رابطاً لفتحه.
+     *
+     * onProgress: نسبة إجمالية من 0 إلى 100، أو -1 أثناء الدمج/الحفظ (غير محدد).
      */
     suspend fun download(
         context: Context,
         pageUrl: String,
         option: DownloadOption,
-        onProgress: (Int) -> Unit
+        processId: String,
+        onProgress: (Int) -> Unit,
+        onTitle: (String) -> Unit = {}
     ): SavedMedia = withContext(Dispatchers.IO) {
         awaitReady()
-        val tmpDir = File(context.cacheDir, "dl_tmp").apply {
+        val root = File(context.cacheDir, "dl_tmp").apply { mkdirs() }
+        val tmpDir = File(root, processId).apply {
             deleteRecursively()
             mkdirs()
         }
@@ -52,6 +57,7 @@ object MediaResolver {
             val isAudio = option == DownloadOption.AUDIO_FAST || option == DownloadOption.AUDIO_MP3
             val request = YoutubeDLRequest(pageUrl).apply {
                 addOption("--no-playlist")
+                addOption("--newline")
                 addOption("--windows-filenames")
                 addOption("-o", "${tmpDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
                 when (option) {
@@ -73,8 +79,50 @@ object MediaResolver {
                 }
             }
 
-            YoutubeDL.getInstance().execute(request) { progress, _, _ ->
-                onProgress(progress.toInt().coerceIn(0, 100))
+            // yt-dlp يعطي نسبة لكل ملف على حدة (فيديو ثم صوت)، فندمجها في نسبة واحدة متصاعدة.
+            var expectedStreams = if (isAudio) 1 else 2
+            var streamIndex = 0
+            var lastPercent = -2
+            var titleSent = false
+
+            YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
+                when {
+                    line.contains("format(s):") -> {
+                        val formats = line.substringAfter("format(s):").trim()
+                        expectedStreams = if (formats.contains('+')) formats.split('+').size else 1
+                    }
+                    line.contains("Destination:") -> {
+                        streamIndex++
+                        if (!titleSent) {
+                            val name = line.substringAfter("Destination:").trim()
+                                .substringAfterLast('/')
+                                .substringBeforeLast(" [")
+                            if (name.isNotBlank()) {
+                                titleSent = true
+                                onTitle(name)
+                            }
+                        }
+                    }
+                    line.contains("[Merger]") ||
+                        line.contains("[ExtractAudio]") ||
+                        line.contains("[VideoConvertor]") -> {
+                        if (lastPercent != -1) {
+                            lastPercent = -1
+                            onProgress(-1)
+                        }
+                    }
+                }
+                // progress يساوي -1 في كل سطر ليس فيه نسبة، فنتجاهله بدل أن يصفّر الشريط
+                if (progress >= 0f && lastPercent != -1) {
+                    val hasPost = expectedStreams > 1 || option == DownloadOption.AUDIO_MP3
+                    val scale = if (hasPost) 0.95f else 1f
+                    val done = (streamIndex.coerceAtLeast(1) - 1) * 100f + progress
+                    val overall = ((done / expectedStreams) * scale).toInt().coerceIn(0, 100)
+                    if (overall > lastPercent) {
+                        lastPercent = overall
+                        onProgress(overall)
+                    }
+                }
             }
 
             val file = tmpDir.listFiles()
@@ -82,11 +130,23 @@ object MediaResolver {
                 ?.maxByOrNull { it.length() }
                 ?: throw ResolveException("لم يتم إنشاء ملف. قد يكون الرابط خاصاً أو غير مدعوم")
 
+            onProgress(-1)
             val uri = saveToPublic(context, file, isAudio)
             SavedMedia(uri, file.name, isAudio)
         } finally {
             tmpDir.deleteRecursively()
         }
+    }
+
+    /** رسالة خطأ مختصرة وواضحة للمستخدم. */
+    fun friendlyError(e: Throwable): String {
+        if (e is ResolveException) return e.message ?: "تعذر تجهيز الرابط"
+        val msg = e.message.orEmpty()
+        val reason = msg.lines()
+            .lastOrNull { it.contains("ERROR", ignoreCase = true) }
+            ?.take(160)
+            ?: msg.take(160)
+        return "تعذر التنزيل. $reason"
     }
 
     private fun mimeFor(file: File, isAudio: Boolean): String =

@@ -9,6 +9,15 @@
         <item name="android:statusBarColor">@color/blue_dark</item>
     </style>
 
+    <style name="Theme.Tanzeelati.Translucent" parent="Theme.Tanzeelati">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
     <style name="SheetSection">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

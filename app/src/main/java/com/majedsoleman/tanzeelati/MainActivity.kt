@@ -38,6 +38,7 @@ class MainActivity : AppCompatActivity() {
     private var currentFileName: String? = null
     private var activeDownloadId: Long = -1L
     private var pendingAfterPermission: (() -> Unit)? = null
+    private var trackedJob = -1
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -92,6 +93,19 @@ class MainActivity : AppCompatActivity() {
         binding.tvAppName.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
+        binding.tvCheckUpdates.setOnClickListener {
+            startActivity(
+                Intent(this, SettingsActivity::class.java)
+                    .putExtra(SettingsActivity.EXTRA_CHECK_NOW, true)
+            )
+        }
+        binding.btnCancelDownload.setOnClickListener {
+            if (trackedJob != -1) {
+                DownloadService.cancel(this, trackedJob)
+                binding.btnCancelDownload.visibility = View.GONE
+                binding.tvProgress.text = "جارٍ الإلغاء..."
+            }
+        }
 
         supportFragmentManager.setFragmentResultListener(
             DownloadOptionsSheet.RESULT_KEY, this
@@ -101,7 +115,15 @@ class MainActivity : AppCompatActivity() {
             if (option != null) startSocialDownload(option)
         }
 
-        if (savedInstanceState == null) handleIntent(intent)
+        // تقدم التنزيل يأتي من الخدمة، حتى لو بدأ من المشاركة دون فتح التطبيق
+        scope.launch {
+            DownloadTracker.state.collect { state -> if (state != null) renderState(state) }
+        }
+
+        if (savedInstanceState == null) {
+            handleIntent(intent)
+            maybeAutoCheckUpdate()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -224,36 +246,72 @@ class MainActivity : AppCompatActivity() {
         DownloadOptionsSheet.newInstance(platformName).show(fm, "options")
     }
 
-    /** تنزيل من منصة تواصل حسب الصيغة المختارة في الورقة السفلية. */
+    /** تنزيل من منصة تواصل حسب الصيغة المختارة، ويعمل في الخلفية عبر خدمة مع إشعار. */
     private fun startSocialDownload(option: DownloadOption) {
         val pageUrl = currentUrl ?: return
+        Prefs.setDefaultOption(this, option)
         ensurePermissions {
             hideResult()
             binding.btnDownload.isEnabled = false
-            binding.progressBox.visibility = View.VISIBLE
-            binding.progressDownload.isIndeterminate = true
-            binding.tvProgress.text = "جارٍ تجهيز الرابط..."
-            scope.launch {
-                try {
-                    val saved = MediaResolver.download(this@MainActivity, pageUrl, option) { pct ->
-                        runOnUiThread {
-                            binding.progressDownload.isIndeterminate = false
-                            binding.progressDownload.setProgressCompat(pct, true)
-                            binding.tvProgress.text = "$pct% - جارٍ التنزيل..."
-                        }
-                    }
-                    val where = if (saved.isAudio) "Music/Tanzeelati" else "Movies/Tanzeelati"
-                    finishDownload("اكتمل التنزيل. الملف في $where", true)
-                    showOpenButton(saved.uri, saved.isAudio)
-                } catch (e: ResolveException) {
-                    finishDownload(e.message ?: "تعذر تجهيز الرابط", false)
-                } catch (e: Exception) {
-                    val reason = e.message.orEmpty().lines()
-                        .lastOrNull { it.contains("ERROR", ignoreCase = true) }
-                        ?.take(160)
-                        ?: e.message.orEmpty().take(160)
-                    finishDownload("تعذر التنزيل. $reason", false)
+            binding.btnCancelDownload.visibility = View.GONE
+            renderProgress(-1, "جارٍ تجهيز الرابط...")
+            DownloadService.start(this, pageUrl, option)
+        }
+    }
+
+    /** يعرض حالة التنزيل القادمة من الخدمة. */
+    private fun renderState(s: DownloadUiState) {
+        if (s.phase.isTerminal) {
+            // نتجاهل نتيجة قديمة لتنزيل لم نره يعمل في هذه الشاشة
+            if (s.jobId != trackedJob) return
+            trackedJob = -1
+            when (s.phase) {
+                Phase.DONE -> {
+                    finishDownload(s.message, true)
+                    s.uri?.let { showOpenButton(it, s.isAudio) }
                 }
+                else -> finishDownload(s.message, false)
+            }
+            return
+        }
+        trackedJob = s.jobId
+        hideResult()
+        binding.btnDownload.isEnabled = false
+        binding.btnCancelDownload.visibility = View.VISIBLE
+        renderProgress(s.percent, s.message)
+    }
+
+    /** نسبة 0..100، أو -1 لشريط غير محدد. */
+    private fun renderProgress(percent: Int, text: String) {
+        binding.progressBox.visibility = View.VISIBLE
+        val bar = binding.progressDownload
+        if (percent < 0) {
+            if (!bar.isIndeterminate) bar.isIndeterminate = true
+        } else {
+            if (bar.isIndeterminate) bar.isIndeterminate = false
+            bar.setProgressCompat(percent, true)
+        }
+        binding.tvProgress.text = text
+    }
+
+    private fun maybeAutoCheckUpdate() {
+        if (intent?.action != Intent.ACTION_MAIN || !Prefs.shouldAutoCheck(this)) return
+        scope.launch {
+            val result = UpdateManager.checkLatest(this@MainActivity)
+            if (result is UpdateResult.Error) return@launch
+            Prefs.markChecked(this@MainActivity)
+            if (result is UpdateResult.Available && !isFinishing && !isDestroyed) {
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("يتوفر تحديث جديد")
+                    .setMessage("الإصدار ${result.versionName} جاهز للتنزيل.")
+                    .setPositiveButton("تحديث الآن") { _, _ ->
+                        startActivity(
+                            Intent(this@MainActivity, SettingsActivity::class.java)
+                                .putExtra(SettingsActivity.EXTRA_CHECK_NOW, true)
+                        )
+                    }
+                    .setNegativeButton("لاحقاً", null)
+                    .show()
             }
         }
     }
@@ -301,9 +359,7 @@ class MainActivity : AppCompatActivity() {
         activeDownloadId = id
         hideResult()
         binding.btnDownload.isEnabled = false
-        binding.progressBox.visibility = View.VISIBLE
-        binding.progressDownload.isIndeterminate = true
-        binding.tvProgress.text = "في الانتظار..."
+        renderProgress(-1, "في الانتظار...")
         handler.removeCallbacks(pollRunnable)
         handler.post(pollRunnable)
     }
@@ -311,12 +367,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateProgress(p: DownloadProgress) {
         val pct = p.percent
         if (pct >= 0) {
-            binding.progressDownload.isIndeterminate = false
-            binding.progressDownload.setProgressCompat(pct, true)
-            binding.tvProgress.text = "$pct% - ${downloadHelper.statusMessage(p)}"
+            renderProgress(pct, "$pct% - ${downloadHelper.statusMessage(p)}")
         } else {
-            binding.progressDownload.isIndeterminate = true
-            binding.tvProgress.text = downloadHelper.statusMessage(p)
+            renderProgress(-1, downloadHelper.statusMessage(p))
         }
     }
 
@@ -324,8 +377,9 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(pollRunnable)
         activeDownloadId = -1L
         binding.btnDownload.isEnabled = true
+        binding.btnCancelDownload.visibility = View.GONE
         if (success) {
-            binding.progressDownload.isIndeterminate = false
+            if (binding.progressDownload.isIndeterminate) binding.progressDownload.isIndeterminate = false
             binding.progressDownload.setProgressCompat(100, true)
         } else {
             binding.progressBox.visibility = View.GONE

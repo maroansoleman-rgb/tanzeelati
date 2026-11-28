@@ -197,6 +197,15 @@
                     android:layout_marginTop="6dp"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelDownload"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="إلغاء التنزيل"
+                    android:textColor="@color/error_red"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
@@ -277,6 +286,18 @@
             android:text="M2DSN"
             android:textColor="#F57C00"
             android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvCheckUpdates"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:background="?attr/selectableItemBackground"
+            android:padding="8dp"
+            android:text="البحث عن تحديثات"
+            android:textColor="@color/blue_primary"
+            android:textSize="14sp"
             android:textStyle="bold" />
     </LinearLayout>
 </androidx.constraintlayout.widget.ConstraintLayout>

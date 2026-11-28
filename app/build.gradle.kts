@@ -11,8 +11,9 @@ android {
         applicationId = "com.majedsoleman.tanzeelati"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.1"
+        // يضبطهما GitHub Actions عند كل بناء ليتمكن التطبيق من مقارنة الإصدارات
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("appVersionName") as String?) ?: "1.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -25,9 +26,24 @@ android {
         }
     }
 
+    // مفتاح توقيع ثابت: بدونه كل بناء على GitHub يُوقَّع بمفتاح مختلف ولا يعمل التحديث فوق النسخة القديمة
+    signingConfigs {
+        create("shared") {
+            storeFile = file("tanzeelati.keystore")
+            storeType = "pkcs12"
+            storePassword = "tanzeelati"
+            keyAlias = "tanzeelati"
+            keyPassword = "tanzeelati"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("shared")
         }
     }
 
