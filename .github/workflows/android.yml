@@ -29,6 +29,12 @@ jobs:
             git push
           fi
 
+      - name: Compute version
+        id: ver
+        run: |
+          echo "code=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_OUTPUT"
+          echo "name=1.2.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -40,15 +46,30 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Lint
-        run: gradle lintDebug --stacktrace
-        continue-on-error: true
+      - name: Build signed APK
+        run: >
+          gradle assembleRelease --stacktrace
+          -PappVersionCode=${{ steps.ver.outputs.code }}
+          -PappVersionName=${{ steps.ver.outputs.name }}
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/*.apk "Tanzeelati-${{ steps.ver.outputs.name }}.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: tanzeelati-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: tanzeelati-apk
+          path: Tanzeelati-*.apk
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "v${{ steps.ver.outputs.name }}" \
+            "Tanzeelati-${{ steps.ver.outputs.name }}.apk" \
+            --repo "${{ github.repository }}" \
+            --target "$(git rev-parse HEAD)" \
+            --title "تنزيلاتي ${{ steps.ver.outputs.name }}" \
+            --notes "$(git log -1 --pretty=%s)" \
+            --latest
