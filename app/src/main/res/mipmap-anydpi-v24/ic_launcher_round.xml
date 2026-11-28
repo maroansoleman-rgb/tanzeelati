@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="oval">
-            <solid android:color="@color/blue_primary" />
-            <size android:width="48dp" android:height="48dp" />
-        </shape>
-    </item>
-    <item
-        android:drawable="@drawable/ic_launcher_foreground"
-        android:top="6dp"
-        android:bottom="6dp"
-        android:left="6dp"
-        android:right="6dp" />
-</layer-list>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/blue_primary" />
+    <foreground>
+        <inset
+            android:drawable="@drawable/ic_launcher_foreground"
+            android:inset="25%" />
+    </foreground>
+</adaptive-icon>

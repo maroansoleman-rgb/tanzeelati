@@ -74,8 +74,18 @@ class DownloadManagerHelper(context: Context) {
         return null
     }
 
+    /** اسم ملف آمن من عنوان المنشور. */
+    fun safeName(title: String, ext: String): String {
+        val base = title.replace(invalidChars, "_").replace(Regex("\\s+"), " ").trim().take(80)
+            .ifEmpty { "video" }
+        return "$base.$ext"
+    }
+
     private fun mimeFor(fileName: String): String =
         when (fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+            "m4a" -> "audio/mp4"
+            "mp3" -> "audio/mpeg"
+            "opus", "ogg" -> "audio/ogg"
             "webm" -> "video/webm"
             "mov" -> "video/quicktime"
             "m4v" -> "video/x-m4v"
@@ -84,7 +94,7 @@ class DownloadManagerHelper(context: Context) {
         }
 
     /** يبدأ التنزيل ويرجع رقمه. الملف يُحفظ في Downloads/Tanzeelati. */
-    fun enqueue(url: String, fileName: String): Long {
+    fun enqueue(url: String, fileName: String, headers: Map<String, String> = emptyMap()): Long {
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle(fileName)
             .setDescription(appContext.getString(R.string.app_name))
@@ -96,6 +106,7 @@ class DownloadManagerHelper(context: Context) {
                 Environment.DIRECTORY_DOWNLOADS,
                 "$SUB_DIR/$fileName"
             )
+        headers.forEach { (k, v) -> request.addRequestHeader(k, v) }
         return dm.enqueue(request)
     }
 

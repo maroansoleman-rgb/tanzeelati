@@ -86,6 +86,17 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, DownloadsActivity::class.java))
         }
         binding.tvDevTelegram.setOnClickListener { openTelegram() }
+        binding.tvAppName.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            DownloadOptionsSheet.RESULT_KEY, this
+        ) { _, bundle ->
+            val option = bundle.getString(DownloadOptionsSheet.EXTRA_OPTION)
+                ?.let { runCatching { DownloadOption.valueOf(it) }.getOrNull() }
+            if (option != null) startSocialDownload(option)
+        }
 
         if (savedInstanceState == null) handleIntent(intent)
     }
@@ -150,7 +161,14 @@ class MainActivity : AppCompatActivity() {
         binding.tvPlatform.text = analysis.platform.displayName
         binding.tvAnalysis.text = analysis.message
 
-        if (analysis.isDirectFile) {
+        if (analysis.isResolvable) {
+            currentFileName = null
+            binding.tvFileName.visibility = View.GONE
+            binding.btnDownload.text = "اختيار الصيغة والتحميل"
+            binding.btnDownload.visibility = View.VISIBLE
+            showOptionsSheet(analysis.platform.displayName)
+        } else if (analysis.isDirectFile) {
+            binding.btnDownload.text = "تحميل الفيديو"
             val name = downloadHelper.fileNameFromUrl(url)
             currentFileName = name
             binding.tvFileName.text = name
@@ -168,6 +186,10 @@ class MainActivity : AppCompatActivity() {
     private fun onDownloadClicked() {
         val analysis = currentAnalysis
         val url = analysis?.url
+        if (analysis != null && analysis.isResolvable) {
+            showOptionsSheet(analysis.platform.displayName)
+            return
+        }
         if (analysis == null || !analysis.isDirectFile || url == null) return
         val name = currentFileName ?: downloadHelper.fileNameFromUrl(url)
 
@@ -189,6 +211,49 @@ class MainActivity : AppCompatActivity() {
                     .show()
             } else {
                 beginDownload(url, name)
+            }
+        }
+    }
+
+    private fun showOptionsSheet(platformName: String) {
+        val fm = supportFragmentManager
+        if (fm.isStateSaved || fm.findFragmentByTag("options") != null) return
+        DownloadOptionsSheet.newInstance(platformName).show(fm, "options")
+    }
+
+    /** تنزيل من منصة تواصل حسب الصيغة المختارة في الورقة السفلية. */
+    private fun startSocialDownload(option: DownloadOption) {
+        val pageUrl = currentUrl ?: return
+        ensurePermissions {
+            hideResult()
+            binding.btnDownload.isEnabled = false
+            binding.progressBox.visibility = View.VISIBLE
+            binding.progressDownload.isIndeterminate = true
+            binding.tvProgress.text = "جارٍ تجهيز الرابط..."
+            scope.launch {
+                try {
+                    if (option == DownloadOption.AUDIO_MP3) {
+                        val name = MediaResolver.downloadMp3(this@MainActivity, pageUrl) { pct ->
+                            runOnUiThread {
+                                binding.progressDownload.isIndeterminate = false
+                                binding.progressDownload.setProgressCompat(pct, true)
+                                binding.tvProgress.text = "$pct% - جارٍ التنزيل والتحويل إلى MP3..."
+                            }
+                        }
+                        finishDownload("تم حفظ $name في مجلد Music/Tanzeelati", true)
+                    } else {
+                        val media = MediaResolver.resolve(pageUrl, option)
+                        val name = uniqueName(downloadHelper.safeName(media.title, media.ext))
+                        startDownload(media.directUrl, name, media.headers)
+                    }
+                } catch (e: ResolveException) {
+                    finishDownload(e.message ?: "تعذر تجهيز الرابط", false)
+                } catch (e: Exception) {
+                    finishDownload(
+                        "تعذر استخراج الفيديو. قد يكون المنشور خاصاً أو محذوفاً، أو الرابط غير مدعوم.",
+                        false
+                    )
+                }
             }
         }
     }
@@ -222,9 +287,13 @@ class MainActivity : AppCompatActivity() {
     private fun isGranted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun startDownload(url: String, fileName: String) {
+    private fun startDownload(
+        url: String,
+        fileName: String,
+        headers: Map<String, String> = emptyMap()
+    ) {
         val id = try {
-            downloadHelper.enqueue(url, fileName)
+            downloadHelper.enqueue(url, fileName, headers)
         } catch (e: Exception) {
             showResult("تعذر بدء التنزيل. تحقق من الرابط وحاول مرة أخرى.", false)
             return

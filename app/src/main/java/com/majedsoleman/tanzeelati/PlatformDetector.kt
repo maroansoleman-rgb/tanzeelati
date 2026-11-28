@@ -19,7 +19,9 @@ data class LinkAnalysis(
     val url: String?,
     val platform: Platform,
     val isDirectFile: Boolean,
-    val message: String
+    val message: String,
+    /** رابط منصة تواصل يمكن استخراج الفيديو منه عبر خيارات الصيغة. */
+    val isResolvable: Boolean = false
 )
 
 object PlatformDetector {
@@ -106,11 +108,18 @@ object PlatformDetector {
         return if (platform == Platform.DIRECT_FILE) {
             LinkAnalysis(url, platform, true, "تم العثور على ملف فيديو مباشر. يمكنك تنزيله.")
         } else {
-            val name = if (platform == Platform.UNKNOWN) "هذا الموقع" else platform.displayName
-            LinkAnalysis(
-                url, platform, false,
-                "الرابط من $name وهو صفحة منشور وليس ملف فيديو مباشراً، لذلك التنزيل غير متاح لهذا الرابط حالياً."
-            )
+            if (platform == Platform.UNKNOWN) {
+                LinkAnalysis(
+                    url, platform, false,
+                    "هذا الموقع غير مدعوم حالياً. يمكنك تنزيل روابط ملفات الفيديو المباشرة أو روابط المنصات المدعومة."
+                )
+            } else {
+                LinkAnalysis(
+                    url, platform, false,
+                    "تم التعرف على رابط من ${platform.displayName}. اختر الصيغة المناسبة للتنزيل.",
+                    isResolvable = true
+                )
+            }
         }
     }
 }
