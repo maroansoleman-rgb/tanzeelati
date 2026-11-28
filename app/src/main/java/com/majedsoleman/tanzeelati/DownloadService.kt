@@ -126,6 +126,7 @@ class DownloadService : Service() {
     override fun onDestroy() {
         handles.values.forEach { h ->
             h.cancelled = true
+            MediaResolver.markCancelled(h.processId)
             runCatching { YoutubeDL.getInstance().destroyProcessById(h.processId) }
         }
         scope.cancel()
@@ -180,6 +181,7 @@ class DownloadService : Service() {
 
     private fun cancelJob(h: Handle) {
         h.cancelled = true
+        MediaResolver.markCancelled(h.processId)
         runCatching { YoutubeDL.getInstance().destroyProcessById(h.processId) }
     }
 
@@ -205,14 +207,21 @@ class DownloadService : Service() {
     }
 
     private fun publishDone(h: Handle, saved: SavedMedia) {
-        val where = if (saved.isAudio) "Music/Tanzeelati" else "Movies/Tanzeelati"
-        val message = "اكتمل التنزيل. الملف في $where"
+        val where = when (saved.kind) {
+            MediaKind.AUDIO -> "Music/Tanzeelati"
+            MediaKind.IMAGE -> "Pictures/Tanzeelati"
+            MediaKind.VIDEO -> "Movies/Tanzeelati"
+        }
+        val message = saved.summary?.let { "اكتمل التنزيل. $it" } ?: "اكتمل التنزيل. الملف في $where"
         DownloadTracker.state.value = DownloadUiState(
-            h.id, Phase.DONE, 100, message, saved.displayName, saved.uri, saved.isAudio
+            h.id, Phase.DONE, 100, message, saved.displayName, saved.uri,
+            saved.isAudio, saved.isImage
         )
         nm.notify(
             DONE_ID_BASE + h.id,
-            doneNotification(h.id, saved.displayName, "اكتمل التنزيل", saved.uri, saved.isAudio)
+            doneNotification(
+                h.id, saved.displayName, message, saved.uri, saved.isAudio, saved.isImage
+            )
         )
     }
 
@@ -272,11 +281,12 @@ class DownloadService : Service() {
     }
 
     private fun doneNotification(
-        jobId: Int, title: String, text: String, uri: Uri?, isAudio: Boolean
+        jobId: Int, title: String, text: String, uri: Uri?, isAudio: Boolean,
+        isImage: Boolean = false
     ): Notification {
         val contentIntent = if (uri != null) {
             val view = Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, if (isAudio) "audio/*" else "video/*")
+                .setDataAndType(uri, if (isAudio) "audio/*" else if (isImage) "image/*" else "video/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             PendingIntent.getActivity(
                 this, jobId, view,

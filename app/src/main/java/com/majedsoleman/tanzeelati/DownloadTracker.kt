@@ -17,7 +17,8 @@ data class DownloadUiState(
     val message: String,
     val title: String = "",
     val uri: Uri? = null,
-    val isAudio: Boolean = false
+    val isAudio: Boolean = false,
+    val isImage: Boolean = false
 )
 
 /** حالة آخر تنزيل، تقرأها الشاشة الرئيسية لعرض التقدم حتى لو بدأ التنزيل من المشاركة. */

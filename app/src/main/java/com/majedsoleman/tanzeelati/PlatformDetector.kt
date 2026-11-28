@@ -12,6 +12,7 @@ enum class Platform(val displayName: String) {
     PINTEREST("Pinterest"),
     TELEGRAM("Telegram"),
     DIRECT_FILE("ملف فيديو مباشر"),
+    DIRECT_IMAGE("صورة مباشرة"),
     UNKNOWN("غير معروف")
 }
 
@@ -30,6 +31,7 @@ object PlatformDetector {
     private val ipv4Regex = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
     val videoExtensions = setOf("mp4", "webm", "mov", "m4v", "3gp")
+    val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "gif")
 
     /** يستخرج أول رابط http/https من نص المشاركة. */
     fun extractUrl(text: String?): String? {
@@ -73,11 +75,21 @@ object PlatformDetector {
         return ext in videoExtensions
     }
 
+    fun isDirectImageUrl(url: String): Boolean {
+        val path = try {
+            Uri.parse(url).path?.lowercase(Locale.ROOT)
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        return path.substringAfterLast('.', "") in imageExtensions
+    }
+
     private fun hostMatches(host: String, vararg domains: String): Boolean =
         domains.any { host == it || host.endsWith(".$it") }
 
     fun detect(url: String): Platform {
         if (isDirectVideoUrl(url)) return Platform.DIRECT_FILE
+        if (isDirectImageUrl(url)) return Platform.DIRECT_IMAGE
         val host = try {
             Uri.parse(url).host?.lowercase(Locale.ROOT)
         } catch (e: Exception) {
@@ -105,6 +117,13 @@ object PlatformDetector {
         }
 
         val platform = detect(url)
+        if (platform == Platform.DIRECT_IMAGE) {
+            return LinkAnalysis(
+                url, platform, false,
+                "تم العثور على رابط صورة مباشر. اختر التنزيل.",
+                isResolvable = true
+            )
+        }
         return if (platform == Platform.DIRECT_FILE) {
             LinkAnalysis(url, platform, true, "تم العثور على ملف فيديو مباشر. يمكنك تنزيله.")
         } else {

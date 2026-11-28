@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
             when (s.phase) {
                 Phase.DONE -> {
                     finishDownload(s.message, true)
-                    s.uri?.let { showOpenButton(it, s.isAudio) }
+                    s.uri?.let { showOpenButton(it, s.isAudio, s.isImage) }
                 }
                 else -> finishDownload(s.message, false)
             }
@@ -403,12 +403,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** يظهر زر "فتح الفيديو/الموسيقى" بعد اكتمال التنزيل. */
-    private fun showOpenButton(uri: Uri, isAudio: Boolean) {
-        binding.btnOpenMedia.text = if (isAudio) "فتح الموسيقى" else "فتح الفيديو"
+    private fun showOpenButton(uri: Uri, isAudio: Boolean, isImage: Boolean = false) {
+        binding.btnOpenMedia.text = when {
+            isAudio -> "فتح الموسيقى"
+            isImage -> "فتح الصورة"
+            else -> "فتح الفيديو"
+        }
         binding.btnOpenMedia.visibility = View.VISIBLE
         binding.btnOpenMedia.setOnClickListener {
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, if (isAudio) "audio/*" else "video/*")
+                setDataAndType(uri, if (isAudio) "audio/*" else if (isImage) "image/*" else "video/*")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             try {

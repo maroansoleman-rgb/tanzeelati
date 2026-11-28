@@ -41,13 +41,17 @@ class DownloadOptionsSheet : BottomSheetDialogFragment() {
             DownloadOption.AUDIO_FAST to view.findViewById<MaterialRadioButton>(R.id.radioAudioFast),
             DownloadOption.AUDIO_MP3 to view.findViewById<MaterialRadioButton>(R.id.radioAudioMp3),
             DownloadOption.VIDEO_480 to view.findViewById<MaterialRadioButton>(R.id.radioVideo480),
-            DownloadOption.VIDEO_720 to view.findViewById<MaterialRadioButton>(R.id.radioVideo720)
+            DownloadOption.VIDEO_720 to view.findViewById<MaterialRadioButton>(R.id.radioVideo720),
+            DownloadOption.IMAGE to view.findViewById<MaterialRadioButton>(R.id.radioImage),
+            DownloadOption.ALL to view.findViewById<MaterialRadioButton>(R.id.radioAll)
         )
         val rows = mapOf(
             DownloadOption.AUDIO_FAST to R.id.rowAudioFast,
             DownloadOption.AUDIO_MP3 to R.id.rowAudioMp3,
             DownloadOption.VIDEO_480 to R.id.rowVideo480,
-            DownloadOption.VIDEO_720 to R.id.rowVideo720
+            DownloadOption.VIDEO_720 to R.id.rowVideo720,
+            DownloadOption.IMAGE to R.id.rowImage,
+            DownloadOption.ALL to R.id.rowAll
         )
 
         fun select(option: DownloadOption) {

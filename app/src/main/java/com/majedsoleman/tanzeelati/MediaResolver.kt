@@ -11,12 +11,26 @@ import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
-enum class DownloadOption { AUDIO_FAST, AUDIO_MP3, VIDEO_480, VIDEO_720 }
+enum class DownloadOption { AUDIO_FAST, AUDIO_MP3, VIDEO_480, VIDEO_720, IMAGE, ALL }
 
-data class SavedMedia(val uri: Uri, val displayName: String, val isAudio: Boolean)
+enum class MediaKind { VIDEO, AUDIO, IMAGE }
+
+data class SavedMedia(
+    val uri: Uri,
+    val displayName: String,
+    val kind: MediaKind,
+    /** رسالة جاهزة تصف ما تم حفظه (مثلاً عند اختيار «الكل») */
+    val summary: String? = null
+) {
+    val isAudio: Boolean get() = kind == MediaKind.AUDIO
+    val isImage: Boolean get() = kind == MediaKind.IMAGE
+}
 
 class ResolveException(message: String) : Exception(message)
 
@@ -53,13 +67,250 @@ object MediaResolver {
         }
     }
 
+    // ---------- الإلغاء ----------
+
+    private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun markCancelled(processId: String) {
+        cancelled.add(processId)
+    }
+
+    private fun checkCancelled(processId: String) {
+        if (cancelled.contains(processId)) throw ResolveException("تم إلغاء التنزيل")
+    }
+
+    private fun isNoVideo(e: Throwable): Boolean =
+        e.message.orEmpty().contains("no video in this post", ignoreCase = true)
+
+    /**
+     * نقطة الدخول: صورة، فيديو، صوت، أو الكل.
+     * إذا لم يكن في المنشور فيديو (منشور صور) نحفظ الصورة تلقائياً بدل الفشل.
+     */
+    suspend fun download(
+        context: Context,
+        pageUrl: String,
+        option: DownloadOption,
+        processId: String,
+        onProgress: (Int) -> Unit,
+        onTitle: (String) -> Unit = {}
+    ): SavedMedia {
+        cancelled.remove(processId)
+        val effective =
+            if (PlatformDetector.detect(pageUrl) == Platform.DIRECT_IMAGE) DownloadOption.IMAGE else option
+        try {
+            return when (effective) {
+                DownloadOption.IMAGE ->
+                    downloadImage(context, pageUrl, processId, onProgress, onTitle)
+                DownloadOption.ALL ->
+                    downloadAll(context, pageUrl, processId, onProgress, onTitle)
+                else -> try {
+                    downloadWithYtDlp(context, pageUrl, effective, processId, onProgress, onTitle)
+                } catch (e: Exception) {
+                    if (isNoVideo(e) && !cancelled.contains(processId)) {
+                        val img = try {
+                            downloadImage(context, pageUrl, processId, onProgress, onTitle)
+                        } catch (e2: Exception) {
+                            throw ResolveException("لا يوجد فيديو في هذا المنشور، وتعذر جلب صورة منه أيضاً")
+                        }
+                        img.copy(summary = "لا يوجد فيديو في المنشور، فتم حفظ الصورة في Pictures/Tanzeelati")
+                    } else {
+                        throw e
+                    }
+                }
+            }
+        } finally {
+            cancelled.remove(processId)
+        }
+    }
+
+    /** صورة + فيديو + صوت MP3، ونكمل ما أمكن حتى لو فشلت خطوة منها. */
+    private suspend fun downloadAll(
+        context: Context,
+        pageUrl: String,
+        processId: String,
+        onProgress: (Int) -> Unit,
+        onTitle: (String) -> Unit
+    ): SavedMedia {
+        val steps = listOf(DownloadOption.IMAGE, DownloadOption.VIDEO_720, DownloadOption.AUDIO_MP3)
+        val saved = mutableListOf<SavedMedia>()
+        var lastError: Exception? = null
+        steps.forEachIndexed { i, step ->
+            checkCancelled(processId)
+            val stepProgress: (Int) -> Unit = { pct ->
+                if (pct < 0) onProgress(-1)
+                else onProgress(((i * 100 + pct) / steps.size).coerceIn(0, 100))
+            }
+            try {
+                saved += if (step == DownloadOption.IMAGE) {
+                    downloadImage(context, pageUrl, processId, stepProgress, onTitle)
+                } else {
+                    downloadWithYtDlp(context, pageUrl, step, processId, stepProgress, onTitle)
+                }
+            } catch (e: Exception) {
+                checkCancelled(processId)
+                if (!isNoVideo(e)) lastError = e
+            }
+        }
+        if (saved.isEmpty()) {
+            throw lastError ?: ResolveException("لم يتم العثور على شيء لتنزيله في هذا الرابط")
+        }
+        val names = saved.map {
+            when (it.kind) {
+                MediaKind.IMAGE -> "صورة"
+                MediaKind.VIDEO -> "فيديو"
+                MediaKind.AUDIO -> "صوت"
+            }
+        }
+        val primary = saved.firstOrNull { it.kind == MediaKind.VIDEO } ?: saved.first()
+        return primary.copy(summary = "تم حفظ: ${names.joinToString("، ")} (داخل مجلدات Tanzeelati)")
+    }
+
+    // ---------- الصور ----------
+
+    private const val MAX_IMAGE_BYTES = 30L * 1024 * 1024
+    private const val FETCH_UA =
+        "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
+    private const val IMAGE_UA =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
+    private val ogImageRegexes = listOf(
+        Regex(
+            """<meta[^>]+(?:property|name)\s*=\s*["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]*?content\s*=\s*["']([^"']+)["']""",
+            RegexOption.IGNORE_CASE
+        ),
+        Regex(
+            """<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]*?(?:property|name)\s*=\s*["'](?:og:image(?::secure_url)?|twitter:image)["']""",
+            RegexOption.IGNORE_CASE
+        )
+    )
+
+    private fun decodeHtml(s: String): String = s
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&#x2F;", "/")
+        .replace("&#064;", "@")
+
+    /** يقرأ بداية صفحة المنشور ويستخرج رابط الصورة الرئيسية من وسوم og:image. */
+    private fun findPageImage(pageUrl: String): String? {
+        val conn = (URL(pageUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 20000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", FETCH_UA)
+            setRequestProperty("Accept", "text/html,application/xhtml+xml")
+            setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            val out = ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val buf = ByteArray(8192)
+                while (out.size() < 700_000) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+            val html = out.toString("UTF-8")
+            for (rx in ogImageRegexes) {
+                val raw = rx.find(html)?.groupValues?.get(1) ?: continue
+                val url = decodeHtml(raw).trim()
+                if (PlatformDetector.isSafeUrl(url)) return url
+            }
+            return null
+        } catch (e: Exception) {
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun fetchImageToFile(url: String, dir: File, onProgress: (Int) -> Unit): File {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15000
+            readTimeout = 30000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", IMAGE_UA)
+        }
+        try {
+            if (conn.responseCode !in 200..299) {
+                throw ResolveException("تعذر تنزيل الصورة (رمز ${conn.responseCode})")
+            }
+            val type = conn.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            if (!type.startsWith("image/")) throw ResolveException("الرابط لا يشير إلى صورة")
+            val ext = when {
+                type.contains("png") -> "png"
+                type.contains("webp") -> "webp"
+                type.contains("gif") -> "gif"
+                else -> "jpg"
+            }
+            val file = File(dir, "image_${System.currentTimeMillis()}.$ext")
+            val total = conn.contentLengthLong
+            var read = 0L
+            conn.inputStream.use { input ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        read += n
+                        if (read > MAX_IMAGE_BYTES) throw ResolveException("الصورة كبيرة جداً")
+                        if (total > 0) onProgress(((read * 100) / total).toInt().coerceIn(0, 100))
+                    }
+                }
+            }
+            if (file.length() == 0L) throw ResolveException("الصورة فارغة")
+            return file
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private suspend fun downloadImage(
+        context: Context,
+        pageUrl: String,
+        processId: String,
+        onProgress: (Int) -> Unit,
+        onTitle: (String) -> Unit
+    ): SavedMedia = withContext(Dispatchers.IO) {
+        checkCancelled(processId)
+        onProgress(-1)
+        val imageUrl = if (PlatformDetector.isDirectImageUrl(pageUrl)) {
+            pageUrl
+        } else {
+            findPageImage(pageUrl) ?: throw ResolveException(
+                "لم أجد صورة في هذا الرابط. قد تمنع المنصة الوصول بدون تسجيل دخول"
+            )
+        }
+        checkCancelled(processId)
+        val root = File(context.cacheDir, "dl_tmp").apply { mkdirs() }
+        val tmpDir = File(root, "$processId-img").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        try {
+            val file = fetchImageToFile(imageUrl, tmpDir, onProgress)
+            checkCancelled(processId)
+            onTitle(file.name.substringBeforeLast('.'))
+            onProgress(-1)
+            val uri = saveToPublic(context, file, MediaKind.IMAGE)
+            SavedMedia(uri, file.name, MediaKind.IMAGE)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
     /**
      * ينزّل الفيديو/الصوت عبر yt-dlp (مع الدمج بـ ffmpeg عند الحاجة)
      * ثم يحفظه في Movies/Tanzeelati أو Music/Tanzeelati ويرجع رابطاً لفتحه.
      *
      * onProgress: نسبة إجمالية من 0 إلى 100، أو -1 أثناء الدمج/الحفظ (غير محدد).
      */
-    suspend fun download(
+    private suspend fun downloadWithYtDlp(
         context: Context,
         pageUrl: String,
         option: DownloadOption,
@@ -96,6 +347,7 @@ object MediaResolver {
                         addOption("--audio-format", "mp3")
                         addOption("--audio-quality", "0")
                     }
+                    DownloadOption.IMAGE, DownloadOption.ALL -> Unit
                 }
             }
 
@@ -155,8 +407,9 @@ object MediaResolver {
                 ?: throw ResolveException("لم يتم إنشاء ملف. قد يكون الرابط خاصاً أو غير مدعوم")
 
             onProgress(-1)
-            val uri = saveToPublic(context, file, isAudio)
-            SavedMedia(uri, file.name, isAudio)
+            val kind = if (isAudio) MediaKind.AUDIO else MediaKind.VIDEO
+            val uri = saveToPublic(context, file, kind)
+            SavedMedia(uri, file.name, kind)
         } finally {
             tmpDir.deleteRecursively()
         }
@@ -180,24 +433,36 @@ object MediaResolver {
         return "تعذر التنزيل. $reason"
     }
 
-    private fun mimeFor(file: File, isAudio: Boolean): String =
+    private fun mimeFor(file: File, kind: MediaKind): String =
         when (file.extension.lowercase(Locale.ROOT)) {
             "mp3" -> "audio/mpeg"
             "m4a" -> "audio/mp4"
             "opus", "ogg" -> "audio/ogg"
-            "webm" -> if (isAudio) "audio/webm" else "video/webm"
+            "webm" -> if (kind == MediaKind.AUDIO) "audio/webm" else "video/webm"
             "mkv" -> "video/x-matroska"
-            else -> if (isAudio) "audio/mp4" else "video/mp4"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            else -> when (kind) {
+                MediaKind.AUDIO -> "audio/mp4"
+                MediaKind.IMAGE -> "image/jpeg"
+                MediaKind.VIDEO -> "video/mp4"
+            }
         }
 
-    private fun saveToPublic(context: Context, file: File, isAudio: Boolean): Uri {
-        val mime = mimeFor(file, isAudio)
-        val collection = if (isAudio) {
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-        } else {
-            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+    private fun saveToPublic(context: Context, file: File, kind: MediaKind): Uri {
+        val mime = mimeFor(file, kind)
+        val collection = when (kind) {
+            MediaKind.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            MediaKind.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            MediaKind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         }
-        val publicDirName = if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+        val publicDirName = when (kind) {
+            MediaKind.AUDIO -> Environment.DIRECTORY_MUSIC
+            MediaKind.IMAGE -> Environment.DIRECTORY_PICTURES
+            MediaKind.VIDEO -> Environment.DIRECTORY_MOVIES
+        }
         val resolver = context.contentResolver
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
