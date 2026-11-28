@@ -35,8 +35,11 @@ object MediaResolver {
             val request = YoutubeDLRequest(pageUrl).apply { addOption("--no-playlist") }
             val info = YoutubeDL.getInstance().getInfo(request)
             val title = info.title?.takeIf { it.isNotBlank() } ?: "video"
+            // نستبعد روابط القوائم المقطّعة (m3u8/mpd) لأن DownloadManager ما بيدعمها
             val formats = info.formats.orEmpty().filter {
-                !it.url.isNullOrBlank() && (it.protocol == "https" || it.protocol == "http")
+                val u = it.url
+                !u.isNullOrBlank() && u.startsWith("http") &&
+                    !u.contains(".m3u8") && !u.contains(".mpd")
             }
 
             if (option == DownloadOption.AUDIO_FAST) {

@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.os.bundleOf
-import androidx.fragment.app.setFragmentResult
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.radiobutton.MaterialRadioButton
 
@@ -58,7 +57,7 @@ class DownloadOptionsSheet : BottomSheetDialogFragment() {
         rows.forEach { (opt, id) -> view.findViewById<View>(id).setOnClickListener { select(opt) } }
 
         view.findViewById<View>(R.id.btnSheetDownload).setOnClickListener {
-            setFragmentResult(RESULT_KEY, bundleOf(EXTRA_OPTION to selected.name))
+            parentFragmentManager.setFragmentResult(RESULT_KEY, bundleOf(EXTRA_OPTION to selected.name))
             dismiss()
         }
     }
