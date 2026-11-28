@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -50,16 +51,28 @@ object UpdateManager {
             setRequestProperty("Accept", "application/vnd.github+json")
         }
 
+    /**
+     * نجرب GitHub API أولاً (فيه ملاحظات الإصدار وحجم الملف)، وإذا رفض الطلب
+     * (مثل 403 بسبب حد الطلبات على شبكات الجوال) ننتقل لصفحة الإصدارات العادية.
+     */
     suspend fun checkLatest(context: Context): UpdateResult = withContext(Dispatchers.IO) {
+        val viaApi = try {
+            checkViaApi(context)
+        } catch (e: Exception) {
+            null
+        }
+        viaApi ?: checkViaWeb(context)
+    }
+
+    /** يرجع null إذا وجب الانتقال للطريقة البديلة. */
+    private fun checkViaApi(context: Context): UpdateResult? {
+        val conn = open(LATEST_URL)
         try {
-            val conn = open(LATEST_URL)
             val code = conn.responseCode
             if (code == 404) {
-                return@withContext UpdateResult.Error("لا توجد إصدارات منشورة حتى الآن")
+                return UpdateResult.Error("لا توجد إصدارات منشورة حتى الآن")
             }
-            if (code != 200) {
-                return@withContext UpdateResult.Error("تعذر الاتصال بالخادم (رمز $code)")
-            }
+            if (code != 200) return null
             val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
             val version = json.getString("tag_name").removePrefix("v").trim()
 
@@ -77,17 +90,65 @@ object UpdateManager {
                 }
             }
 
-            if (!isNewer(version, installedVersion(context))) {
+            return if (!isNewer(version, installedVersion(context))) {
                 UpdateResult.UpToDate
             } else if (apkUrl.isNullOrBlank()) {
                 UpdateResult.Error("لا يوجد ملف APK في آخر إصدار")
             } else {
                 UpdateResult.Available(version, json.optString("body").trim(), apkUrl, size)
             }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** البديل: صفحة github.com/.../releases/latest تعيد توجيهاً إلى وسم آخر إصدار. */
+    private fun checkViaWeb(context: Context): UpdateResult {
+        try {
+            val conn = open("https://github.com/$GITHUB_REPO/releases/latest").apply {
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "text/html")
+            }
+            val code = conn.responseCode
+            val location = conn.getHeaderField("Location")
+            conn.disconnect()
+            if (code == 404) return UpdateResult.Error("لا توجد إصدارات منشورة حتى الآن")
+            if (code !in 300..399 || location.isNullOrBlank() || !location.contains("/releases/tag/")) {
+                return UpdateResult.Error("تعذر الاتصال بالخادم (رمز $code)")
+            }
+            val tag = Uri.decode(
+                location.substringAfter("/releases/tag/").substringBefore('?').substringBefore('#')
+            ).trim()
+            val version = tag.removePrefix("v").trim()
+            if (version.isEmpty()) return UpdateResult.Error("تعذر قراءة معلومات التحديث")
+
+            if (!isNewer(version, installedVersion(context))) return UpdateResult.UpToDate
+
+            // نبحث عن رابط ملف APK الفعلي في صفحة ملفات الإصدار، وإلا نستخدم الاسم المعتاد
+            var apkUrl: String? = null
+            try {
+                val c2 = open("https://github.com/$GITHUB_REPO/releases/expanded_assets/$tag").apply {
+                    setRequestProperty("Accept", "text/html")
+                }
+                if (c2.responseCode == 200) {
+                    val html = c2.inputStream.bufferedReader().use { it.readText() }
+                    val href = Regex("""href=["']([^"']+\.apk)""", RegexOption.IGNORE_CASE)
+                        .find(html)?.groupValues?.get(1)
+                    if (href != null) {
+                        apkUrl = if (href.startsWith("http")) href else "https://github.com$href"
+                    }
+                }
+                c2.disconnect()
+            } catch (_: Exception) {
+            }
+            if (apkUrl == null) {
+                apkUrl = "https://github.com/$GITHUB_REPO/releases/download/$tag/Tanzeelati-$version.apk"
+            }
+            return UpdateResult.Available(version, "", apkUrl, 0L)
         } catch (e: IOException) {
-            UpdateResult.Error("تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى")
+            return UpdateResult.Error("تعذر الاتصال. تحقق من الإنترنت وحاول مرة أخرى")
         } catch (e: Exception) {
-            UpdateResult.Error("تعذر قراءة معلومات التحديث")
+            return UpdateResult.Error("تعذر قراءة معلومات التحديث")
         }
     }
 
