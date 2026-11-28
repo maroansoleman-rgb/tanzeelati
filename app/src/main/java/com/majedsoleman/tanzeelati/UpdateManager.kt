@@ -32,7 +32,7 @@ sealed class UpdateResult {
 object UpdateManager {
 
     /** مستودع المشروع على GitHub (المالك/الاسم). يجب أن يكون عاماً. */
-    const val GITHUB_REPO = "MAJEDSOLEMAN/tanzeelati"
+    const val GITHUB_REPO = "maroansoleman-rgb/tanzeelati"
 
     private const val LATEST_URL = "https://api.github.com/repos/$GITHUB_REPO/releases/latest"
 
