@@ -182,44 +182,20 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="2dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="الخصوصية"
-                        android:textColor="@color/blue_primary"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:lineSpacingExtra="4dp"
-                        android:text="• لا يجمع التطبيق أي معلومات شخصية.\n• لا يطلب كلمات مرور.\n• لا يرسل روابطك إلى أي خادم خارجي.\n• يتصل بالإنترنت لتنزيل الملف الذي تختاره، ولفحص التحديثات من GitHub عند طلبك.\n• يدعم روابط ملفات الفيديو المباشرة، وروابط المنصات المدعومة.\n• يرجى احترام حقوق أصحاب المحتوى وشروط استخدام المنصات."
-                        android:textColor="@color/text_primary"
-                        android:textSize="14sp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.button.MaterialButton
+<com.google.android.material.button.MaterialButton
                 android:id="@+id/btnTelegram"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
                 android:text="التواصل مع المطور على تلجرام (M2DSN)"
+                app:cornerRadius="24dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnWhatsapp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="التواصل مع المطور على واتساب"
                 app:cornerRadius="24dp" />
         </LinearLayout>
     </ScrollView>

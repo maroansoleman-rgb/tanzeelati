@@ -15,16 +15,24 @@ class TanzeelatiApp : Application() {
             try {
                 YoutubeDL.getInstance().init(this@TanzeelatiApp)
                 FFmpeg.getInstance().init(this@TanzeelatiApp)
+                MediaResolver.initError = null
                 MediaResolver.ready = true
-                // المنصات تغيّر طريقتها كثيراً، فنحدّث المستخرج في الخلفية
-                try {
-                    YoutubeDL.getInstance().updateYoutubeDL(
-                        this@TanzeelatiApp, YoutubeDL.UpdateChannel.STABLE
-                    )
-                } catch (_: Exception) {
-                }
-            } catch (_: Exception) {
+            } catch (e: Throwable) {
+                // Throwable لأن أخطاء المكتبات الأصلية (UnsatisfiedLinkError) ليست Exception
+                MediaResolver.initError = e.message ?: e.javaClass.simpleName
                 MediaResolver.ready = false
+                return@launch
+            }
+            // المنصات تغيّر طريقتها كثيراً، فنحدّث المستخرج في الخلفية
+            // والتنزيل ينتظر انتهاء التحديث حتى لا يتعارض معه
+            MediaResolver.updating = true
+            try {
+                YoutubeDL.getInstance().updateYoutubeDL(
+                    this@TanzeelatiApp, YoutubeDL.UpdateChannel.STABLE
+                )
+            } catch (_: Throwable) {
+            } finally {
+                MediaResolver.updating = false
             }
         }
     }

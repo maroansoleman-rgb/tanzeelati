@@ -46,6 +46,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnTelegram.setOnClickListener { openTelegram() }
+        binding.btnWhatsapp.setOnClickListener { openWhatsapp() }
         binding.btnCheckUpdate.setOnClickListener { checkForUpdate() }
         binding.btnInstallUpdate.setOnClickListener { onInstallClicked() }
 
@@ -166,6 +167,19 @@ class SettingsActivity : AppCompatActivity() {
         binding.tvUpdateStatus.setTextColor(
             ContextCompat.getColor(this, if (isError) R.color.error_red else R.color.text_primary)
         )
+    }
+
+    private fun openWhatsapp() {
+        val uri = Uri.parse("https://wa.me/963985582031")
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage("com.whatsapp"))
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            } catch (e2: Exception) {
+                Toast.makeText(this, "تعذر فتح واتساب", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun openTelegram() {

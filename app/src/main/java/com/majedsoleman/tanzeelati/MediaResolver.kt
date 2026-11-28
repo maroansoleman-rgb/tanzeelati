@@ -25,12 +25,32 @@ object MediaResolver {
     @Volatile
     var ready = false
 
+    /** يكون true أثناء تحديث yt-dlp في الخلفية. */
+    @Volatile
+    var updating = false
+
+    /** سبب فشل التهيئة إن حصل، ليظهر للمستخدم بدل رسالة عامة. */
+    @Volatile
+    var initError: String? = null
+
     private suspend fun awaitReady() {
         repeat(40) {
-            if (ready) return
+            if (ready) return@repeat
+            if (initError != null) return@repeat
             delay(500)
         }
-        if (!ready) throw ResolveException("المستخرج لم يجهز بعد، حاول مرة أخرى بعد لحظات")
+        if (!ready) {
+            val err = initError
+            throw ResolveException(
+                if (err != null) "تعذر تشغيل المستخرج: ${err.take(120)}"
+                else "المستخرج لم يجهز بعد، حاول مرة أخرى بعد لحظات"
+            )
+        }
+        // ننتظر انتهاء تحديث yt-dlp (حتى 15 ثانية) كي لا يتعارض مع التنزيل
+        repeat(30) {
+            if (!updating) return
+            delay(500)
+        }
     }
 
     /**
@@ -126,7 +146,11 @@ object MediaResolver {
             }
 
             val file = tmpDir.listFiles()
-                ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+                ?.filter {
+                    it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") &&
+                        // ملفات المسارات الجزئية قبل الدمج (مثل .f137.mp4) لا تُحفظ
+                        !Regex("""\.f\d+\.""").containsMatchIn(it.name)
+                }
                 ?.maxByOrNull { it.length() }
                 ?: throw ResolveException("لم يتم إنشاء ملف. قد يكون الرابط خاصاً أو غير مدعوم")
 
@@ -142,6 +166,13 @@ object MediaResolver {
     fun friendlyError(e: Throwable): String {
         if (e is ResolveException) return e.message ?: "تعذر تجهيز الرابط"
         val msg = e.message.orEmpty()
+        val lower = msg.lowercase(Locale.ROOT)
+        if (lower.contains("login required") ||
+            lower.contains("requested content is not available") ||
+            lower.contains("rate-limit")
+        ) {
+            return "المنصة رفضت الطلب بدون تسجيل دخول (قيد من المنصة نفسها). جرّب رابطاً آخر، أو بدّل الشبكة، أو أعد المحاولة بعد قليل."
+        }
         val reason = msg.lines()
             .lastOrNull { it.contains("ERROR", ignoreCase = true) }
             ?.take(160)
