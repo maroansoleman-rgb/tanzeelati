@@ -14,6 +14,7 @@ class DownloadOptionsSheet : BottomSheetDialogFragment() {
 
     companion object {
         const val RESULT_KEY = "download_option"
+        const val DISMISS_KEY = "download_option_dismissed"
         const val EXTRA_OPTION = "option"
         private const val ARG_PLATFORM = "platform"
 
@@ -31,7 +32,7 @@ class DownloadOptionsSheet : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         selected = savedInstanceState?.getString(EXTRA_OPTION)
             ?.let { runCatching { DownloadOption.valueOf(it) }.getOrNull() }
-            ?: DownloadOption.VIDEO_720
+            ?: Prefs.defaultOption(requireContext())
 
         view.findViewById<TextView>(R.id.tvSheetPlatform).text =
             arguments?.getString(ARG_PLATFORM).orEmpty()
@@ -60,6 +61,11 @@ class DownloadOptionsSheet : BottomSheetDialogFragment() {
             parentFragmentManager.setFragmentResult(RESULT_KEY, bundleOf(EXTRA_OPTION to selected.name))
             dismiss()
         }
+    }
+
+    override fun onDismiss(dialog: android.content.DialogInterface) {
+        super.onDismiss(dialog)
+        runCatching { parentFragmentManager.setFragmentResult(DISMISS_KEY, Bundle()) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -39,6 +39,11 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.tvVersion.text = "الإصدار ${UpdateManager.installedVersion(this)}"
 
+        binding.switchAskFormat.isChecked = Prefs.askFormatOnShare(this)
+        binding.switchAskFormat.setOnCheckedChangeListener { _, checked ->
+            Prefs.setAskFormatOnShare(this, checked)
+        }
+
         binding.btnBack.setOnClickListener { finish() }
         binding.btnTelegram.setOnClickListener { openTelegram() }
         binding.btnCheckUpdate.setOnClickListener { checkForUpdate() }

@@ -7,6 +7,7 @@ object Prefs {
     private const val NAME = "tanzeelati_prefs"
     private const val KEY_OPTION = "last_option"
     private const val KEY_LAST_CHECK = "last_update_check"
+    private const val KEY_ASK_FORMAT = "ask_format_on_share"
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
     private fun sp(context: Context) =
@@ -20,6 +21,14 @@ object Prefs {
 
     fun setDefaultOption(context: Context, option: DownloadOption) {
         sp(context).edit().putString(KEY_OPTION, option.name).apply()
+    }
+
+    /** عند المشاركة: هل نسأل عن الصيغة (ورقة صغيرة فوق التطبيق الحالي) أم نبدأ مباشرة؟ */
+    fun askFormatOnShare(context: Context): Boolean =
+        sp(context).getBoolean(KEY_ASK_FORMAT, true)
+
+    fun setAskFormatOnShare(context: Context, value: Boolean) {
+        sp(context).edit().putBoolean(KEY_ASK_FORMAT, value).apply()
     }
 
     /** نبحث تلقائياً عن تحديث مرة كل 24 ساعة فقط. */

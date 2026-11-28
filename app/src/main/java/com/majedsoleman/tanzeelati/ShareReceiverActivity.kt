@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 class ShareReceiverActivity : AppCompatActivity() {
 
     private var analysis: LinkAnalysis? = null
+    private var handled = false
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
@@ -32,6 +33,24 @@ class ShareReceiverActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // نتيجة الورقة السفلية (اختيار الصيغة) أو إغلاقها بدون اختيار
+        supportFragmentManager.setFragmentResultListener(DownloadOptionsSheet.RESULT_KEY, this) { _, bundle ->
+            val option = bundle.getString(DownloadOptionsSheet.EXTRA_OPTION)
+                ?.let { runCatching { DownloadOption.valueOf(it) }.getOrNull() }
+            val url = analysis?.url
+            if (!handled && option != null && url != null) {
+                handled = true
+                Prefs.setDefaultOption(this, option)
+                DownloadService.start(this, url, option)
+                toast("بدأ التنزيل، تابع التقدم من الإشعارات")
+            }
+            finish()
+        }
+        supportFragmentManager.setFragmentResultListener(DownloadOptionsSheet.DISMISS_KEY, this) { _, _ ->
+            if (!handled) finish()
+        }
+
         if (savedInstanceState != null) return
 
         val text = when (intent?.action) {
@@ -69,8 +88,20 @@ class ShareReceiverActivity : AppCompatActivity() {
             return
         }
         if (a.isResolvable) {
-            DownloadService.start(this, url, Prefs.defaultOption(this))
-            toast("بدأ التنزيل، تابع التقدم من الإشعارات")
+            if (Prefs.askFormatOnShare(this)) {
+                // نعرض اختيار الصيغة فوق التطبيق الحالي دون فتح تنزيلاتي
+                window.decorView.post {
+                    val fm = supportFragmentManager
+                    if (!isFinishing && !fm.isStateSaved) {
+                        DownloadOptionsSheet.newInstance(a.platform.displayName).show(fm, "options")
+                    } else {
+                        quickStart(url)
+                    }
+                }
+                return
+            }
+            quickStart(url)
+            return
         } else if (a.isDirectFile) {
             val helper = DownloadManagerHelper(this)
             if (helper.findActiveDownload(url) != null) {
@@ -90,6 +121,13 @@ class ShareReceiverActivity : AppCompatActivity() {
                 }
             }
         }
+        finish()
+    }
+
+    private fun quickStart(url: String) {
+        handled = true
+        DownloadService.start(this, url, Prefs.defaultOption(this))
+        toast("بدأ التنزيل، تابع التقدم من الإشعارات")
         finish()
     }
 
