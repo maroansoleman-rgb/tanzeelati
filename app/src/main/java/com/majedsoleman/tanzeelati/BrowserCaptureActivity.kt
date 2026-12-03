@@ -213,6 +213,14 @@ class BrowserCaptureActivity : AppCompatActivity() {
                 return null
             }
 
+            // المنصات تحاول فتح تطبيقاتها (instagram://, intent://...): نتجاهلها ونبقى في الصفحة
+            override fun shouldOverrideUrlLoading(
+                view: WebView, request: WebResourceRequest
+            ): Boolean {
+                val scheme = request.url.scheme?.lowercase(Locale.ROOT).orEmpty()
+                return scheme != "http" && scheme != "https"
+            }
+
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 if (!busy && !finished) setStatus("جارٍ تحميل الصفحة...", true)
             }
@@ -223,7 +231,13 @@ class BrowserCaptureActivity : AppCompatActivity() {
                 }
             }
         }
-        web.loadUrl(pageUrl)
+        web.loadUrl(startUrl(pageUrl))
+        // إن لم نلتقط شيئاً بعد 12 ثانية نجرّب الرابط الأصلي
+        if (startUrl(pageUrl) != pageUrl) {
+            handler.postDelayed({
+                if (!busy && !finished && tried.isEmpty()) web.loadUrl(pageUrl)
+            }, 12000)
+        }
         handler.postDelayed(pollRunnable, 2000)
 
         // زر الرجوع: يرجع داخل الصفحة أولاً، ثم يخرج بحرية
@@ -266,6 +280,16 @@ class BrowserCaptureActivity : AppCompatActivity() {
     }
 
     // ---------- التقاط الرابط ----------
+
+    /** انستغرام: صفحة /embed/ العامة تشغّل الفيديو بدون تسجيل دخول ولا تحويل للتطبيق. */
+    private fun startUrl(url: String): String {
+        val m = Regex(
+            """https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reel|reels|p|tv)/([\w-]+)""",
+            RegexOption.IGNORE_CASE
+        ).find(url) ?: return url
+        val type = m.groupValues[1].lowercase(Locale.ROOT).let { if (it == "reels") "reel" else it }
+        return "https://www.instagram.com/$type/${m.groupValues[2]}/embed/"
+    }
 
     private fun looksLikeVideo(url: String): Boolean {
         val l = url.lowercase(Locale.ROOT)
