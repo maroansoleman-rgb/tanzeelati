@@ -27,10 +27,13 @@ class TanzeelatiApp : Application() {
             // والتنزيل ينتظر انتهاء التحديث حتى لا يتعارض معه
             MediaResolver.updating = true
             try {
+                // NIGHTLY يصله إصلاح المنصات أسرع بكثير من STABLE
                 YoutubeDL.getInstance().updateYoutubeDL(
-                    this@TanzeelatiApp, YoutubeDL.UpdateChannel.STABLE
+                    this@TanzeelatiApp, YoutubeDL.UpdateChannel.NIGHTLY
                 )
-            } catch (_: Throwable) {
+                MediaResolver.updateError = null
+            } catch (e: Throwable) {
+                MediaResolver.updateError = e.message ?: e.javaClass.simpleName
             } finally {
                 MediaResolver.updating = false
             }

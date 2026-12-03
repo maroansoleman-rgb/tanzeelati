@@ -47,6 +47,10 @@ object MediaResolver {
     @Volatile
     var initError: String? = null
 
+    /** سبب فشل تحديث yt-dlp إن حصل (يظهر في رسالة الخطأ لتسهيل التشخيص). */
+    @Volatile
+    var updateError: String? = null
+
     private suspend fun awaitReady() {
         repeat(40) {
             if (ready) return@repeat
@@ -424,7 +428,13 @@ object MediaResolver {
             lower.contains("requested content is not available") ||
             lower.contains("rate-limit")
         ) {
-            return "المنصة رفضت الطلب بدون تسجيل دخول (قيد من المنصة نفسها). جرّب رابطاً آخر، أو بدّل الشبكة، أو أعد المحاولة بعد قليل."
+            val detail = msg.lines()
+                .lastOrNull { it.contains("ERROR", ignoreCase = true) }
+                ?.substringAfter("ERROR:", "")?.trim()?.take(140)
+                .orEmpty()
+            val upd = updateError?.let { "\n(تعذر تحديث المستخرج: ${it.take(80)})" }.orEmpty()
+            return "المنصة رفضت الطلب (قد يكون المنشور خاصاً أو المستخرج قديماً). جرّب رابطاً آخر، أو بدّل الشبكة، أو أعد المحاولة بعد قليل." +
+                (if (detail.isNotEmpty()) "\nالسبب: $detail" else "") + upd
         }
         val reason = msg.lines()
             .lastOrNull { it.contains("ERROR", ignoreCase = true) }
