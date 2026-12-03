@@ -83,6 +83,15 @@ object MediaResolver {
         if (cancelled.contains(processId)) throw ResolveException("تم إلغاء التنزيل")
     }
 
+    private val retriedAfterUpdate = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun isBlockedError(e: Throwable): Boolean {
+        val m = e.message.orEmpty().lowercase(Locale.ROOT)
+        return m.contains("login required") || m.contains("not available") ||
+            m.contains("rate-limit") || m.contains("unable to extract") ||
+            m.contains("sign in")
+    }
+
     private fun isNoVideo(e: Throwable): Boolean =
         e.message.orEmpty().contains("no video in this post", ignoreCase = true)
 
@@ -333,6 +342,10 @@ object MediaResolver {
             val request = YoutubeDLRequest(pageUrl).apply {
                 addOption("--no-playlist")
                 addOption("--newline")
+                addOption("--user-agent", IMAGE_UA)
+                addOption("--extractor-retries", "3")
+                addOption("--retries", "5")
+                addOption("--socket-timeout", "20")
                 addOption("--windows-filenames")
                 addOption("-o", "${tmpDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
                 when (option) {
@@ -361,7 +374,7 @@ object MediaResolver {
             var lastPercent = -2
             var titleSent = false
 
-            YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
+            val onLine: (Float, Long, String) -> Unit = { progress, _, line ->
                 when {
                     line.contains("format(s):") -> {
                         val formats = line.substringAfter("format(s):").trim()
@@ -399,6 +412,23 @@ object MediaResolver {
                         onProgress(overall)
                     }
                 }
+            }
+
+            try {
+                YoutubeDL.getInstance().execute(request, processId, onLine)
+            } catch (e: Exception) {
+                checkCancelled(processId)
+                if (!isBlockedError(e) || retriedAfterUpdate.getAndSet(true)) throw e
+                // قد يكون المستخرج قديماً: نحدّثه مرة واحدة ونعيد المحاولة
+                try {
+                    YoutubeDL.getInstance().updateYoutubeDL(
+                        context, YoutubeDL.UpdateChannel.NIGHTLY
+                    )
+                } catch (_: Throwable) {
+                }
+                streamIndex = 0
+                lastPercent = -2
+                YoutubeDL.getInstance().execute(request, processId, onLine)
             }
 
             val file = tmpDir.listFiles()
