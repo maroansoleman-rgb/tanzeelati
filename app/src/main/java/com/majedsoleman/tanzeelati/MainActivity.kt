@@ -271,9 +271,15 @@ class MainActivity : AppCompatActivity() {
                     s.uri?.let { showOpenButton(it, s.isAudio, s.isImage) }
                 }
                 Phase.FAILED -> {
-                    finishDownload(s.message, false)
-                    // خطة بديلة: متصفح داخلي يلتقط الفيديو ولا يُغلق قبل النجاح
-                    s.browserUrl?.let { BrowserCaptureActivity.start(this, it) }
+                    val url = s.browserUrl
+                    if (url != null) {
+                        // لا نعرض خطأ: ننتقل مباشرة للمتابعة عبر المتصفح الداخلي
+                        finishDownload("", false)
+                        hideResult()
+                        BrowserCaptureActivity.start(this, url)
+                    } else {
+                        finishDownload(s.message, false)
+                    }
                 }
                 else -> finishDownload(s.message, false)
             }

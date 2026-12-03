@@ -41,6 +41,10 @@ object MediaCapture {
     /** يشغّل الفيديو إن وُجد، ويقرأ رابطه من العنصر أو من بيانات الصفحة (video_url). */
     val pollJs = """
         (function(){
+          function clean(u){
+            return u.split('\\u0026').join('&').split('\\/').join('/')
+                    .split('&amp;').join('&').split('\\').join('');
+          }
           try{
             var v=document.querySelector('video');
             if(v){
@@ -49,8 +53,17 @@ object MediaCapture {
               if(s&&s.indexOf('http')===0) return s;
             }
             var h=document.documentElement.innerHTML;
-            var m=h.match(/"video_url"\s*:\s*"([^"]+)"/)||h.match(/"playable_url(?:_quality_hd)?"\s*:\s*"([^"]+)"/)||h.match(/<source[^>]+src="([^"]+)"/);
-            if(m) return m[1].replace(/\\u0026/g,'&').replace(/\\\//g,'/').replace(/&amp;/g,'&');
+            var keys=['video_url','playable_url_quality_hd','playable_url','contentUrl','<source'];
+            for(var k=0;k<keys.length;k++){
+              var i=h.indexOf(keys[k]);
+              if(i>=0){
+                var t=h.substr(i,2500).match(/https?:[^"'<>\s]+/);
+                if(t) return clean(t[0]);
+              }
+            }
+            var sel='[aria-label*="Play" i],[aria-label*="تشغيل"],.PlayButton,.videoSpritePlayButton,button[class*="play" i]';
+            var bs=document.querySelectorAll(sel);
+            for(var j=0;j<bs.length;j++){ try{ bs[j].click(); }catch(e){} }
           }catch(e){}
           return '';
         })()
@@ -91,6 +104,52 @@ object MediaCapture {
         return b.build().toString()
     }
 
+    // ---------- og:video بطلب بسيط (بدون متصفح) ----------
+
+    private const val CRAWLER_UA =
+        "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
+
+    private val ogVideoRegexes = listOf(
+        Regex("""<meta[^>]+(?:property|name)\s*=\s*["']og:video(?::secure_url|:url)?["'][^>]*?content\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+        Regex("""<meta[^>]+content\s*=\s*["']([^"']+)["'][^>]*?(?:property|name)\s*=\s*["']og:video(?::secure_url|:url)?["']""", RegexOption.IGNORE_CASE),
+        Regex(""""video_url"\s*:\s*"([^"]+)"""")
+    )
+
+    private fun fetchOgVideo(pageUrl: String): String? {
+        return try {
+            val conn = (java.net.URL(pageUrl).openConnection() as java.net.HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 15000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", CRAWLER_UA)
+                setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+            }
+            try {
+                if (conn.responseCode !in 200..299) return null
+                val out = java.io.ByteArrayOutputStream()
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(8192)
+                    while (out.size() < 900_000) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                    }
+                }
+                val html = out.toString("UTF-8")
+                for (rx in ogVideoRegexes) {
+                    val raw = rx.find(html)?.groupValues?.get(1) ?: continue
+                    val u = raw.replace("&amp;", "&").replace("\\u0026", "&").replace("\\/", "/").trim()
+                    if (u.startsWith("http")) return u
+                }
+                null
+            } finally {
+                conn.disconnect()
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // ---------- الالتقاط المخفي ----------
 
     private val cache = ConcurrentHashMap<String, Pair<Long, CapturedMedia>>()
@@ -110,6 +169,13 @@ object MediaCapture {
             if (SystemClock.elapsedRealtime() - at < CACHE_MS) return c
         }
         val appContext = context.applicationContext
+        // أسرع خطوة: وسم og:video في صفحة المنشور
+        val og = withContext(Dispatchers.IO) { fetchOgVideo(pageUrl) }
+        if (og != null) {
+            val c = CapturedMedia(og, null, pageUrl)
+            cache[pageUrl] = SystemClock.elapsedRealtime() to c
+            return c
+        }
         val result = withContext(Dispatchers.Main) {
             withTimeoutOrNull(timeoutMs) {
                 suspendCancellableCoroutine<CapturedMedia?> { cont ->

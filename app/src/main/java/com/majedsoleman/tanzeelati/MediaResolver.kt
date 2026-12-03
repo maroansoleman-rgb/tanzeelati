@@ -487,7 +487,7 @@ object MediaResolver {
                 !m.contains("http", ignoreCase = true) && m.length < 120
             ) return m
         }
-        return "لم نتمكن من تنزيل هذا الفيديو الآن. افتح الصفحة التي ستظهر وشغّل الفيديو، أو أعد المحاولة بعد قليل."
+        return "اضغط لإكمال التنزيل من الصفحة"
     }
 
     private fun mimeFor(file: File, kind: MediaKind): String =
