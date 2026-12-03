@@ -20,10 +20,13 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ImageButton
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.core.content.ContextCompat
+import com.google.android.material.button.MaterialButton
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +41,7 @@ import java.util.Locale
 /**
  * متصفح داخلي احتياطي: يفتح صفحة المنشور ويلتقط رابط الفيديو الحقيقي أثناء تشغيله
  * (كما يفعل متصفح عادي)، ثم ينزّله بنفس جلسة المتصفح.
- * لا يمكن الخروج منه إلا بعد نجاح التنزيل أو بتأكيد صريح من المستخدم.
+ * يمكن للمستخدم الخروج في أي وقت.
  */
 class BrowserCaptureActivity : AppCompatActivity() {
 
@@ -59,6 +62,10 @@ class BrowserCaptureActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
     private lateinit var bar: ProgressBar
+    private lateinit var titleView: TextView
+    private lateinit var actionBtn: MaterialButton
+    private lateinit var secondaryBtn: MaterialButton
+    private var downloadJob: kotlinx.coroutines.Job? = null
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
@@ -102,31 +109,89 @@ class BrowserCaptureActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
 
+        // ---- الشريط العلوي: إغلاق + عنوان الموقع + إعادة تحميل ----
+        val closeBtn = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setBackgroundResource(android.R.color.transparent)
+            setColorFilter(ContextCompat.getColor(context, R.color.white))
+            contentDescription = "إغلاق"
+            setOnClickListener { closeScreen() }
+        }
+        val reloadBtn = ImageButton(this).apply {
+            setImageResource(android.R.drawable.ic_popup_sync)
+            setBackgroundResource(android.R.color.transparent)
+            setColorFilter(ContextCompat.getColor(context, R.color.white))
+            contentDescription = "إعادة تحميل"
+            setOnClickListener {
+                tried.clear()
+                busy = false
+                web.reload()
+            }
+        }
+        titleView = TextView(this).apply {
+            text = runCatching { Uri.parse(pageUrl).host }.getOrNull().orEmpty()
+            setTextColor(ContextCompat.getColor(context, R.color.white))
+            textSize = 16f
+            maxLines = 1
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(ContextCompat.getColor(context, R.color.blue_dark))
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            addView(closeBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(reloadBtn, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+
+        // ---- بطاقة الحالة السفلية ----
         status = TextView(this).apply {
-            text = "افتح الفيديو في الصفحة وسيتم التقاطه وتنزيله تلقائياً"
-            textSize = 14f
+            textSize = 15f
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(10), dp(12), dp(6))
         }
         bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
-            setPadding(dp(12), 0, dp(12), dp(10))
+        }
+        actionBtn = MaterialButton(this).apply { visibility = View.GONE }
+        secondaryBtn = MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply { visibility = View.GONE }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(secondaryBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(8) })
+            addView(actionBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(ContextCompat.getColor(context, R.color.white))
+            elevation = dp(8).toFloat()
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            addView(status)
+            addView(bar, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10); bottomMargin = dp(6) })
+            addView(buttons, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
         }
         web = WebView(this)
 
-        val bottom = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(status)
-            addView(bar)
-        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(topBar, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
             addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            addView(bottom, LinearLayout.LayoutParams(
+            addView(card, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }
         setContentView(FrameLayout(this).apply { addView(root) })
+        setStatus("جارٍ تحميل الصفحة...", true)
 
         web.settings.apply {
             javaScriptEnabled = true
@@ -154,21 +219,17 @@ class BrowserCaptureActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (!busy && !finished) {
-                    setStatus("شغّل الفيديو في الصفحة إن لم يبدأ، وسيتم تنزيله تلقائياً", true)
+                    setStatus("شغّل الفيديو في الصفحة إن لم يبدأ.\nسيتم التقاطه وتنزيله تلقائياً", true)
                 }
             }
         }
         web.loadUrl(pageUrl)
         handler.postDelayed(pollRunnable, 2000)
 
+        // زر الرجوع: يرجع داخل الصفحة أولاً، ثم يخرج بحرية
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                when {
-                    finished -> finish()
-                    busy -> confirmExit()
-                    web.canGoBack() -> web.goBack()
-                    else -> confirmExit()
-                }
+                if (!busy && !finished && web.canGoBack()) web.goBack() else closeScreen()
             }
         })
     }
@@ -180,16 +241,14 @@ class BrowserCaptureActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun confirmExit() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("لم يكتمل التنزيل بعد")
-            .setMessage("إذا خرجت الآن فلن يُحفظ الفيديو. هل تريد الخروج؟")
-            .setPositiveButton("البقاء", null)
-            .setNegativeButton("خروج بدون تنزيل") { _, _ ->
-                finished = true
-                finish()
-            }
-            .show()
+    /** الخروج حر دائماً. إن كان تنزيل جارياً يُلغى وننبّه المستخدم. */
+    private fun closeScreen() {
+        if (busy && !finished) {
+            downloadJob?.cancel()
+            Toast.makeText(applicationContext, "تم إلغاء التنزيل", Toast.LENGTH_SHORT).show()
+        }
+        finished = true
+        finish()
     }
 
     private fun setStatus(text: String, indeterminate: Boolean, percent: Int = 0) {
@@ -201,6 +260,9 @@ class BrowserCaptureActivity : AppCompatActivity() {
             bar.isIndeterminate = false
             bar.progress = percent
         }
+        // الأزرار تظهر فقط في حالتي النجاح والفشل
+        actionBtn.visibility = View.GONE
+        secondaryBtn.visibility = View.GONE
     }
 
     // ---------- التقاط الرابط ----------
@@ -232,7 +294,7 @@ class BrowserCaptureActivity : AppCompatActivity() {
         if (!tried.add(url)) return
         busy = true
         setStatus("تم العثور على الفيديو، جارٍ التنزيل...", true)
-        scope.launch {
+        downloadJob = scope.launch {
             val saved = try {
                 withContext(Dispatchers.IO) { fetchAndSave(url) }
             } catch (e: Exception) {
@@ -242,7 +304,15 @@ class BrowserCaptureActivity : AppCompatActivity() {
                 onSuccess(saved)
             } else {
                 busy = false
-                setStatus("لم ينجح هذا الرابط، شغّل الفيديو وسنحاول مجدداً...", true)
+                setStatus("لم ينجح هذا الرابط.\nشغّل الفيديو من جديد وسنحاول مجدداً", true)
+                actionBtn.apply {
+                    text = "إعادة المحاولة"
+                    visibility = View.VISIBLE
+                    setOnClickListener {
+                        tried.clear()
+                        web.reload()
+                    }
+                }
             }
         }
     }
@@ -301,12 +371,13 @@ class BrowserCaptureActivity : AppCompatActivity() {
         finished = true
         handler.removeCallbacks(pollRunnable)
         runCatching { web.onPause() }
-        setStatus("تم تنزيل الفيديو بنجاح", false, 100)
-        MaterialAlertDialogBuilder(this)
-            .setTitle("اكتمل التنزيل")
-            .setMessage("تم حفظ الفيديو في Movies/Tanzeelati")
-            .setCancelable(false)
-            .setPositiveButton("فتح الفيديو") { _, _ ->
+        bar.isIndeterminate = false
+        bar.progress = 100
+        status.text = "تم تنزيل الفيديو بنجاح\nالمكان: Movies/Tanzeelati"
+        actionBtn.apply {
+            text = "فتح الفيديو"
+            visibility = View.VISIBLE
+            setOnClickListener {
                 runCatching {
                     startActivity(
                         Intent(Intent.ACTION_VIEW)
@@ -316,7 +387,11 @@ class BrowserCaptureActivity : AppCompatActivity() {
                 }
                 finish()
             }
-            .setNegativeButton("إغلاق") { _, _ -> finish() }
-            .show()
+        }
+        secondaryBtn.apply {
+            text = "إغلاق"
+            visibility = View.VISIBLE
+            setOnClickListener { finish() }
+        }
     }
 }
