@@ -48,10 +48,6 @@ class BrowserCaptureActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_URL = "url"
         private const val MIN_VIDEO_BYTES = 150_000L
-        private const val MOBILE_UA =
-            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
-
         fun start(context: Context, url: String) {
             context.startActivity(
                 Intent(context, BrowserCaptureActivity::class.java).putExtra(EXTRA_URL, url)
@@ -75,21 +71,12 @@ class BrowserCaptureActivity : AppCompatActivity() {
     private var finished = false
     private val tried = HashSet<String>()
 
-    private val pollJs = """
-        (function(){
-          var v=document.querySelector('video');
-          if(!v) return '';
-          try{ v.muted=true; var p=v.play(); if(p&&p.catch)p.catch(function(){}); }catch(e){}
-          return v.currentSrc||v.src||'';
-        })()
-    """.trimIndent()
-
     private val pollRunnable = object : Runnable {
         override fun run() {
             if (finished) return
             if (!busy) {
-                web.evaluateJavascript(pollJs) { raw ->
-                    val src = raw?.trim('"')?.replace("\\u0026", "&")?.replace("\\/", "/").orEmpty()
+                web.evaluateJavascript(MediaCapture.pollJs) { raw ->
+                    val src = MediaCapture.parseJsResult(raw)
                     if (src.startsWith("http")) onCandidate(src)
                 }
             }
@@ -197,7 +184,7 @@ class BrowserCaptureActivity : AppCompatActivity() {
             javaScriptEnabled = true
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
-            userAgentString = MOBILE_UA
+            userAgentString = MediaCapture.MOBILE_UA
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
         }
         CookieManager.getInstance().apply {
@@ -209,7 +196,7 @@ class BrowserCaptureActivity : AppCompatActivity() {
                 view: WebView, request: WebResourceRequest
             ): WebResourceResponse? {
                 val u = request.url.toString()
-                if (looksLikeVideo(u)) handler.post { onCandidate(u) }
+                if (MediaCapture.looksLikeVideo(u)) handler.post { onCandidate(u) }
                 return null
             }
 
@@ -231,9 +218,9 @@ class BrowserCaptureActivity : AppCompatActivity() {
                 }
             }
         }
-        web.loadUrl(startUrl(pageUrl))
+        web.loadUrl(MediaCapture.startUrl(pageUrl))
         // إن لم نلتقط شيئاً بعد 12 ثانية نجرّب الرابط الأصلي
-        if (startUrl(pageUrl) != pageUrl) {
+        if (MediaCapture.startUrl(pageUrl) != pageUrl) {
             handler.postDelayed({
                 if (!busy && !finished && tried.isEmpty()) web.loadUrl(pageUrl)
             }, 12000)
@@ -281,40 +268,9 @@ class BrowserCaptureActivity : AppCompatActivity() {
 
     // ---------- التقاط الرابط ----------
 
-    /** انستغرام: صفحة /embed/ العامة تشغّل الفيديو بدون تسجيل دخول ولا تحويل للتطبيق. */
-    private fun startUrl(url: String): String {
-        val m = Regex(
-            """https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reel|reels|p|tv)/([\w-]+)""",
-            RegexOption.IGNORE_CASE
-        ).find(url) ?: return url
-        val type = m.groupValues[1].lowercase(Locale.ROOT).let { if (it == "reels") "reel" else it }
-        return "https://www.instagram.com/$type/${m.groupValues[2]}/embed/"
-    }
-
-    private fun looksLikeVideo(url: String): Boolean {
-        val l = url.lowercase(Locale.ROOT)
-        if (!l.startsWith("http")) return false
-        if (l.contains(".m3u8") || l.contains(".mpd") || l.contains(".m4s")) return false
-        val path = l.substringBefore('?')
-        return path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mov") ||
-            path.endsWith(".m4v") || l.contains("mime_type=video")
-    }
-
-    /** يزيل معاملات تقطيع البايتات (فيسبوك) ليكون الرابط للملف كاملاً. */
-    private fun cleanUrl(url: String): String {
-        val uri = Uri.parse(url)
-        val names = uri.queryParameterNames
-        if (names.none { it == "bytestart" || it == "byteend" }) return url
-        val b = uri.buildUpon().clearQuery()
-        names.filter { it != "bytestart" && it != "byteend" }.forEach { n ->
-            uri.getQueryParameters(n).forEach { v -> b.appendQueryParameter(n, v) }
-        }
-        return b.build().toString()
-    }
-
     private fun onCandidate(raw: String) {
         if (busy || finished) return
-        val url = cleanUrl(raw)
+        val url = MediaCapture.cleanUrl(raw)
         if (!tried.add(url)) return
         busy = true
         setStatus("تم العثور على الفيديو، جارٍ التنزيل...", true)
@@ -346,7 +302,7 @@ class BrowserCaptureActivity : AppCompatActivity() {
             connectTimeout = 20000
             readTimeout = 30000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", MOBILE_UA)
+            setRequestProperty("User-Agent", MediaCapture.MOBILE_UA)
             setRequestProperty("Referer", pageUrl)
             CookieManager.getInstance().getCookie(url)?.let { setRequestProperty("Cookie", it) }
         }

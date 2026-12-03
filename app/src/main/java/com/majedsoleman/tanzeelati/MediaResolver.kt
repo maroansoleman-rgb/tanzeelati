@@ -58,10 +58,8 @@ object MediaResolver {
             delay(500)
         }
         if (!ready) {
-            val err = initError
             throw ResolveException(
-                if (err != null) "تعذر تشغيل المستخرج: ${err.take(120)}"
-                else "المستخرج لم يجهز بعد، حاول مرة أخرى بعد لحظات"
+"المستخرج لم يجهز بعد، حاول مرة أخرى بعد لحظات"
             )
         }
         // ننتظر انتهاء تحديث yt-dlp (حتى 15 ثانية) كي لا يتعارض مع التنزيل
@@ -323,6 +321,10 @@ object MediaResolver {
      *
      * onProgress: نسبة إجمالية من 0 إلى 100، أو -1 أثناء الدمج/الحفظ (غير محدد).
      */
+    /**
+     * المسار الكامل: yt-dlp أولاً، وإذا فشل (حظر/429/تسجيل دخول...) نلتقط رابط الفيديو
+     * بمتصفح مخفي ونعطيه لنفس المحرك، فتبقى الصيغة والدقة كما اختارها المستخدم.
+     */
     private suspend fun downloadWithYtDlp(
         context: Context,
         pageUrl: String,
@@ -330,6 +332,32 @@ object MediaResolver {
         processId: String,
         onProgress: (Int) -> Unit,
         onTitle: (String) -> Unit = {}
+    ): SavedMedia {
+        try {
+            return ytDlpRun(context, pageUrl, option, processId, onProgress, onTitle)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            checkCancelled(processId)
+            if (isNoVideo(e)) throw e
+            onProgress(-1)
+            val cap = MediaCapture.capture(context, pageUrl) ?: throw e
+            checkCancelled(processId)
+            val headers = buildMap {
+                put("Referer", cap.referer)
+                cap.cookie?.let { put("Cookie", it) }
+            }
+            return ytDlpRun(context, cap.url, option, processId, onProgress, onTitle, headers)
+        }
+    }
+
+    private suspend fun ytDlpRun(
+        context: Context,
+        pageUrl: String,
+        option: DownloadOption,
+        processId: String,
+        onProgress: (Int) -> Unit,
+        onTitle: (String) -> Unit = {},
+        headers: Map<String, String> = emptyMap()
     ): SavedMedia = withContext(Dispatchers.IO) {
         awaitReady()
         val root = File(context.cacheDir, "dl_tmp").apply { mkdirs() }
@@ -346,6 +374,7 @@ object MediaResolver {
                 addOption("--extractor-retries", "3")
                 addOption("--retries", "5")
                 addOption("--socket-timeout", "20")
+                headers.forEach { (k, v) -> addOption("--add-header", "$k:$v") }
                 addOption("--windows-filenames")
                 addOption("-o", "${tmpDir.absolutePath}/%(title).80s [%(id)s].%(ext)s")
                 when (option) {
@@ -449,28 +478,16 @@ object MediaResolver {
         }
     }
 
-    /** رسالة خطأ مختصرة وواضحة للمستخدم. */
+    /** رسالة مبسطة للمستخدم بدون أي نص تقني من المستخرج. */
     fun friendlyError(e: Throwable): String {
-        if (e is ResolveException) return e.message ?: "تعذر تجهيز الرابط"
-        val msg = e.message.orEmpty()
-        val lower = msg.lowercase(Locale.ROOT)
-        if (lower.contains("login required") ||
-            lower.contains("requested content is not available") ||
-            lower.contains("rate-limit")
-        ) {
-            val detail = msg.lines()
-                .lastOrNull { it.contains("ERROR", ignoreCase = true) }
-                ?.substringAfter("ERROR:", "")?.trim()?.take(140)
-                .orEmpty()
-            val upd = updateError?.let { "\n(تعذر تحديث المستخرج: ${it.take(80)})" }.orEmpty()
-            return "المنصة رفضت الطلب (قد يكون المنشور خاصاً أو المستخرج قديماً). جرّب رابطاً آخر، أو بدّل الشبكة، أو أعد المحاولة بعد قليل." +
-                (if (detail.isNotEmpty()) "\nالسبب: $detail" else "") + upd
+        if (e is ResolveException) {
+            val m = e.message.orEmpty()
+            // رسائلنا نحن مكتوبة بلغة واضحة؛ أما ما فيه تفاصيل تقنية فنستبدله
+            if (m.isNotBlank() && !m.contains("ERROR", ignoreCase = true) &&
+                !m.contains("http", ignoreCase = true) && m.length < 120
+            ) return m
         }
-        val reason = msg.lines()
-            .lastOrNull { it.contains("ERROR", ignoreCase = true) }
-            ?.take(160)
-            ?: msg.take(160)
-        return "تعذر التنزيل. $reason"
+        return "لم نتمكن من تنزيل هذا الفيديو الآن. افتح الصفحة التي ستظهر وشغّل الفيديو، أو أعد المحاولة بعد قليل."
     }
 
     private fun mimeFor(file: File, kind: MediaKind): String =
