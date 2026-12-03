@@ -226,10 +226,15 @@ class DownloadService : Service() {
     }
 
     private fun publishFailed(h: Handle, reason: String) {
-        DownloadTracker.state.value = DownloadUiState(h.id, Phase.FAILED, -1, reason, h.title)
+        DownloadTracker.state.value = DownloadUiState(
+            h.id, Phase.FAILED, -1, reason, h.title, browserUrl = h.url
+        )
         nm.notify(
             DONE_ID_BASE + h.id,
-            doneNotification(h.id, h.title.ifBlank { "تنزيلاتي" }, reason, null, false)
+            doneNotification(
+                h.id, h.title.ifBlank { "تنزيلاتي" }, reason, null, false,
+                browserUrl = h.url
+            )
         )
     }
 
@@ -282,9 +287,17 @@ class DownloadService : Service() {
 
     private fun doneNotification(
         jobId: Int, title: String, text: String, uri: Uri?, isAudio: Boolean,
-        isImage: Boolean = false
+        isImage: Boolean = false,
+        browserUrl: String? = null
     ): Notification {
-        val contentIntent = if (uri != null) {
+        val contentIntent = if (browserUrl != null) {
+            PendingIntent.getActivity(
+                this, jobId,
+                Intent(this, BrowserCaptureActivity::class.java)
+                    .putExtra("url", browserUrl),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        } else if (uri != null) {
             val view = Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, if (isAudio) "audio/*" else if (isImage) "image/*" else "video/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -491,7 +491,7 @@ object MediaResolver {
             }
         }
 
-    private fun saveToPublic(context: Context, file: File, kind: MediaKind): Uri {
+    internal fun saveToPublic(context: Context, file: File, kind: MediaKind): Uri {
         val mime = mimeFor(file, kind)
         val collection = when (kind) {
             MediaKind.AUDIO -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI

@@ -18,7 +18,9 @@ data class DownloadUiState(
     val title: String = "",
     val uri: Uri? = null,
     val isAudio: Boolean = false,
-    val isImage: Boolean = false
+    val isImage: Boolean = false,
+    /** إذا فشل التنزيل نفتح المتصفح الداخلي بهذا الرابط كخطة بديلة. */
+    val browserUrl: String? = null
 )
 
 /** حالة آخر تنزيل، تقرأها الشاشة الرئيسية لعرض التقدم حتى لو بدأ التنزيل من المشاركة. */
