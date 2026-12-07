@@ -11,6 +11,10 @@ export interface Config {
   secureCookies: boolean;
   trustProxy: boolean;
   sessionTtlMs: number;
+  dataDir: string;
+  storageDir: string;
+  maxUploadBytes: number;
+  quotaBytes: number;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -30,5 +34,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     secureCookies: env.TESTPILOT_COOKIE_SECURE ? env.TESTPILOT_COOKIE_SECURE === "true" : env.NODE_ENV === "production",
     trustProxy: env.TESTPILOT_TRUST_PROXY === "true",
     sessionTtlMs: 12 * 60 * 60 * 1000,
+    dataDir, storageDir: join(dataDir, "storage"),
+    maxUploadBytes: Number(env.TESTPILOT_MAX_UPLOAD_MB ?? 50) * 1024 * 1024,
+    quotaBytes: Number(env.TESTPILOT_QUOTA_MB ?? 1024) * 1024 * 1024,
   };
 }

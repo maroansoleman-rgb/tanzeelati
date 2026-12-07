@@ -37,13 +37,11 @@ test("first-run setup creates the admin and signs in", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 });
 
-test("dashboard shows real zero state and marks unimplemented metrics as unavailable", async ({ page }) => {
+test("dashboard shows a real zero state", async ({ page }) => {
   await login(page);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByText("No projects yet.")).toBeVisible();
-  await expect(page.getByText("Not available yet")).toHaveCount(4);
-  await expect(page.getByText("Test execution is not implemented yet")).toBeVisible();
-  await expect(page.getByText("No test runs yet.")).toBeVisible();
+  await expect(page.getByText("No completed runs yet.")).toBeVisible();
 });
 
 test("project lifecycle: create, search, edit, delete", async ({ page }) => {
@@ -53,7 +51,7 @@ test("project lifecycle: create, search, edit, delete", async ({ page }) => {
   await page.getByLabel("Description").fill("My shop");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByRole("heading", { name: "Shop Demo" })).toBeVisible();
-  await expect(page.getByText("Not analyzed yet. Project analysis is planned for Phase 2.")).toBeVisible();
+  await expect(page.getByText("Upload source to see the detected stack.")).toBeVisible();
 
   // duplicate name is rejected with a clear message
   await page.goto("/projects/new");
@@ -81,11 +79,11 @@ test("project lifecycle: create, search, edit, delete", async ({ page }) => {
   await expect(page.getByText("No projects match.")).toBeVisible();
 });
 
-test("unimplemented features are labelled, not faked", async ({ page }) => {
+test("empty states for runs, defects and reports are honest", async ({ page }) => {
   await login(page);
-  await page.goto("/coming/test-runs");
-  await expect(page.getByRole("heading", { name: "Not implemented yet" })).toBeVisible();
-  await expect(page.getByText("planned for Phase 3")).toBeVisible();
+  await page.goto("/test-runs"); await expect(page.getByText("No test runs yet.")).toBeVisible();
+  await page.goto("/defects"); await expect(page.getByText(/No defects recorded/)).toBeVisible();
+  await page.goto("/reports"); await expect(page.getByText(/No reports yet/)).toBeVisible();
 });
 
 test("Arabic switches to RTL and back to LTR", async ({ page }) => {
@@ -95,7 +93,7 @@ test("Arabic switches to RTL and back to LTR", async ({ page }) => {
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.locator("html")).toHaveAttribute("lang", "ar");
   await expect(page.getByRole("heading", { name: "لوحة التحكم" })).toBeVisible();
-  await expect(page.getByText("غير متاح بعد").first()).toBeVisible();
+  await expect(page.getByText("لا توجد مشاريع بعد.")).toBeVisible();
   await page.getByRole("button", { name: "اللغة" }).click();
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
 });
@@ -120,7 +118,7 @@ for (const [name, size] of [["small phone", { width: 320, height: 640 }], ["phon
       await page.locator('input[type="password"]').fill(PASS);
       await page.locator("form button").click();
       await page.waitForURL("/");
-      for (const path of ["/", "/projects", "/projects/new", "/settings", "/coming/defects"]) {
+      for (const path of ["/", "/projects", "/projects/new", "/settings", "/defects", "/test-runs", "/reports", "/test-plans"]) {
         await page.goto(path);
         await page.waitForSelector("main h1");
         await noHorizontalOverflow(page);

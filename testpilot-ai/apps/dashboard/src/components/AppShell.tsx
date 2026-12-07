@@ -11,8 +11,8 @@ interface NavItem { href: string; key: keyof ReturnType<typeof useI18n>["t"]["na
 
 const NAV: NavItem[] = [
   { href: "/", key: "dashboard" }, { href: "/projects", key: "projects" }, { href: "/projects/new", key: "newProject" },
-  { href: "/coming/test-runs", key: "testRuns", phase: 3 }, { href: "/coming/test-plans", key: "testPlans", phase: 3 },
-  { href: "/coming/defects", key: "defects", phase: 6 }, { href: "/coming/reports", key: "reports", phase: 7 }, { href: "/settings", key: "settings" },
+  { href: "/test-runs", key: "testRuns" }, { href: "/test-plans", key: "testPlans" },
+  { href: "/defects", key: "defects" }, { href: "/reports", key: "reports" }, { href: "/settings", key: "settings" },
 ];
 
 export function AppShell({ theme, children }: { theme: "light" | "dark"; children: ReactNode }) {

@@ -12,14 +12,17 @@
 5. In the **Ports** tab open port 3000 ("Open in browser"). Keep port 4000 private; the dashboard reaches it internally.
 6. First visit: create the administrator account (password >= 10 characters).
 
-Reports download is not available yet (Phase 7). Data lives in `testpilot-ai/data/` inside the codespace, which is lost if you delete the codespace.
+Data lives in `testpilot-ai/data/` inside the codespace and is lost if you delete the codespace; download reports you want to keep.
 
-## Modes
+## What works in a codespace
 | Mode | Status |
 |---|---|
-| Project management + dashboard | Works now |
-| Static analysis | Phase 2+ |
-| Web testing | Phase 4 |
-| Isolated worker | Phase 3+, only if isolation can be proven; otherwise disabled |
+| Upload, analysis, test plans, defects, reports (HTML/JSON) | Works |
+| Static/security/quality tests | Works |
+| Web tests, screenshots, accessibility | Needs Chromium: `npx playwright install chromium` (not done automatically) |
+| PDF reports | Needs the same Chromium |
+| Isolated execution of uploaded code (pytest, etc.) | Only if Settings → Execution environment says *Available*. Codespaces usually allows user namespaces; if not, those tests are shown as Blocked |
+| Ruff / Semgrep / Lighthouse | Only if installed; otherwise Not run |
+| Flutter / Android emulator | Not supported; static checks only |
 
-Do not make port 3000 public: password auth is on, but this is Phase 1 software.
+Do not make port 3000 public. Keep a strong administrator password.

@@ -6,13 +6,12 @@ import { useI18n } from "@/components/Providers";
 import { Async, Empty, fmtDate, useLoad } from "@/components/ui";
 
 export default function DashboardPage() {
-  const { t, locale } = useI18n();
+  const { t, f, locale } = useI18n();
   const { data, loading, error, reload } = useLoad(() => api<DashboardSummary>("/dashboard/summary"), []);
-  const metric = (label: string, v: number | null | undefined) => (
+  const metric = (label: string, v: number) => (
     <div className="card" key={label}>
       <div className="muted">{label}</div>
-      <div className="mt-1 text-3xl font-bold" dir="ltr">{v === null || v === undefined ? "—" : v}</div>
-      {v === null && <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.common.notAvailable}</div>}
+      <div className="mt-1 text-3xl font-bold" dir="ltr">{v}</div>
     </div>
   );
   return (
@@ -27,7 +26,6 @@ export default function DashboardPage() {
             {metric(t.dashboard.failed, data.failedTests)}
             {metric(t.dashboard.critical, data.criticalDefects)}
           </section>
-          {data.totalTestRuns === null && <p className="muted">{t.dashboard.notImplemented}</p>}
           <div className="grid gap-4 md:grid-cols-2">
             <section className="card flex flex-col gap-3">
               <h2 className="font-semibold">{t.dashboard.recentProjects}</h2>
@@ -53,8 +51,17 @@ export default function DashboardPage() {
                 </ul>
               )}
             </section>
-            <section className="card flex flex-col gap-3"><h2 className="font-semibold">{t.dashboard.history}</h2><Empty>{t.dashboard.noHistory}</Empty></section>
-            <section className="card flex flex-col gap-3"><h2 className="font-semibold">{t.dashboard.health}</h2><Empty>{t.dashboard.noHealth}</Empty></section>
+            <section className="card flex flex-col gap-3"><h2 className="font-semibold">{t.x.dash.history}</h2>
+              {!data.recentRuns.length ? <Empty>{t.x.dash.noHistory}</Empty> : (
+                <ul className="flex flex-col gap-2" aria-label={t.x.dash.history}>{data.recentRuns.map((r) => {
+                  const pass = r.counts.PASSED ?? 0, fail = r.counts.FAILED ?? 0, other = Object.entries(r.counts).filter(([k]) => k !== "PASSED" && k !== "FAILED").reduce((a, [, n]) => a + n, 0), tot = pass + fail + other || 1;
+                  return (<li key={r.runId} className="flex flex-col gap-1 text-sm"><Link className="flex justify-between gap-2 hover:underline" href={`/test-runs/${r.runId}`}><span className="truncate">{r.projectName}</span><span className="muted shrink-0" dir="ltr">{pass}✓ {fail}✗ {other}·</span></Link>
+                    <div className="flex h-2 overflow-hidden rounded bg-slate-200 dark:bg-slate-700" aria-hidden="true"><div className="bg-emerald-600" style={{ width: `${(pass / tot) * 100}%` }} /><div className="bg-red-600" style={{ width: `${(fail / tot) * 100}%` }} /></div></li>); })}</ul>)}</section>
+            <section className="card flex flex-col gap-3"><h2 className="font-semibold">{t.x.dash.health}</h2>
+              {!data.recentRuns.length ? <Empty>{t.x.dash.noHealth}</Empty> : (
+                <ul className="flex flex-col gap-1 text-sm">{[...new Map([...data.recentRuns].reverse().map((r) => [r.projectName, r])).values()].map((r) => {
+                  const ex = (r.counts.PASSED ?? 0) + (r.counts.FAILED ?? 0);
+                  return <li key={r.projectName} className="flex justify-between gap-2"><span className="truncate">{r.projectName}</span><span dir="ltr" className="shrink-0">{ex ? f(t.x.dash.ofExecuted, { p: Math.round(((r.counts.PASSED ?? 0) / ex) * 100), n: ex }) : "—"}</span></li>; })}</ul>)}</section>
           </div>
         </>)}
       </Async>

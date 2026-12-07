@@ -2,15 +2,17 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 import { z, ZodError } from "zod";
 import { LIMITS, type DashboardSummary, type Page, type ProjectDTO, type PublicUser } from "@testpilot/shared";
 import { ConflictError, type Db } from "@testpilot/database";
+import * as R from "@testpilot/database";
 import { RateLimiter, hashPassword, hashToken, newSessionToken, redact, verifyPassword } from "@testpilot/security-policy";
 import type { Config } from "./config.ts";
+import { registerFeatureRoutes, type ServerDeps } from "./features.ts";
 
 declare module "fastify" { interface FastifyRequest { user: PublicUser | null } }
 
 const COOKIE = "tp_session";
 const CSRF_HEADER = "x-testpilot-csrf";
 
-class HttpError extends Error {
+export class HttpError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
 }
 
@@ -29,7 +31,7 @@ const listQuery = z.object({
 });
 const idParam = z.object({ id: z.string().uuid() });
 
-export function buildServer(config: Config, db: Db): FastifyInstance {
+export function buildServer(config: Config, db: Db, deps: ServerDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false, bodyLimit: 64 * 1024, trustProxy: config.trustProxy });
   const loginLimiter = new RateLimiter(10, 15 * 60_000);
   const loginIpLimiter = new RateLimiter(50, 15 * 60_000);
@@ -182,14 +184,17 @@ export function buildServer(config: Config, db: Db): FastifyInstance {
   // ---- dashboard: only real data; unimplemented subsystems report null ----
   app.get("/api/dashboard/summary", async (req): Promise<DashboardSummary> => {
     const user = requireUser(req);
+    const c = R.runCounts(db, user.id);
     return {
       totalProjects: db.countProjects(user.id),
-      totalTestRuns: null, passedTests: null, failedTests: null, criticalDefects: null,
+      totalTestRuns: c.runs, passedTests: c.passed, failedTests: c.failed, criticalDefects: R.countCritical(db, user.id),
+      recentRuns: R.recentRunStats(db, user.id, 10),
       recentProjects: db.listProjects(user.id, { page: 1, pageSize: 5 }).items,
       recentActivity: db.recentActivity(user.id, 8),
     };
   });
 
+  registerFeatureRoutes(app, { config, db, requireUser, loadProject, audit, deps });
   return app;
 }
 

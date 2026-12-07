@@ -37,10 +37,11 @@ export interface Page<T> { items: T[]; total: number; page: number; pageSize: nu
 /** A metric whose subsystem is not implemented yet is `null`, never a made-up number. */
 export interface DashboardSummary {
   totalProjects: number;
-  totalTestRuns: number | null;
-  passedTests: number | null;
-  failedTests: number | null;
-  criticalDefects: number | null;
+  totalTestRuns: number;
+  passedTests: number;
+  failedTests: number;
+  criticalDefects: number;
+  recentRuns: { runId: string; projectName: string; createdAt: string; counts: Record<string, number> }[];
   recentProjects: ProjectDTO[];
   recentActivity: { id: string; action: string; createdAt: string }[];
 }

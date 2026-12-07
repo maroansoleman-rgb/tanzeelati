@@ -6,9 +6,13 @@ type Row = Record<string, unknown>;
 const now = () => new Date().toISOString();
 const j = (v: unknown) => JSON.stringify(v ?? null);
 const p = <T>(s: unknown, d: T): T => { try { return JSON.parse(String(s)) as T; } catch { return d; } };
+const txDepth = new WeakMap<Db, number>();
+/** Transaction helper; nested calls join the outer transaction (a failure anywhere rolls everything back). */
 export const tx = <T>(db: Db, fn: () => T): T => {
-  db.raw.exec("BEGIN");
-  try { const r = fn(); db.raw.exec("COMMIT"); return r; } catch (e) { db.raw.exec("ROLLBACK"); throw e; }
+  const depth = txDepth.get(db) ?? 0;
+  if (depth > 0) return fn();
+  db.raw.exec("BEGIN"); txDepth.set(db, 1);
+  try { const r = fn(); db.raw.exec("COMMIT"); return r; } catch (e) { db.raw.exec("ROLLBACK"); throw e; } finally { txDepth.set(db, 0); }
 };
 
 // ---------------- versions ----------------

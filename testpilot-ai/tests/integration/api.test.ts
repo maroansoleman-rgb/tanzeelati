@@ -99,13 +99,13 @@ describe("projects API", () => {
 });
 
 describe("dashboard summary", () => {
-  it("reports real counts and null for unimplemented subsystems", async () => {
+  it("reports real counts (zero before any run)", async () => {
     ctx = makeApp();
     const h = await ctx.authed("alice");
     let s = (await ctx.app.inject({ url: "/api/dashboard/summary", headers: { cookie: h.cookie } })).json();
     expect(s.totalProjects).toBe(0);
     expect(s.recentProjects).toEqual([]);
-    expect(s.totalTestRuns).toBeNull(); expect(s.passedTests).toBeNull(); expect(s.failedTests).toBeNull(); expect(s.criticalDefects).toBeNull();
+    expect(s.totalTestRuns).toBe(0); expect(s.passedTests).toBe(0); expect(s.failedTests).toBe(0); expect(s.criticalDefects).toBe(0);
     await ctx.app.inject({ method: "POST", url: "/api/projects", headers: h, payload: { name: "P1" } });
     s = (await ctx.app.inject({ url: "/api/dashboard/summary", headers: { cookie: h.cookie } })).json();
     expect(s.totalProjects).toBe(1);
