@@ -1,0 +1,10 @@
+node_modules
+data
+*.log
+dist
+.next
+test-results
+playwright-report
+next-env.d.ts
+tsconfig.tsbuildinfo
+*.tsbuildinfo

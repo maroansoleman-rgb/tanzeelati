@@ -1,0 +1,2 @@
+# Roadmap and next steps
+Done: **Phase 1**. Next: **Phase 2** - secure ZIP importer (limits, ZIP-bomb/traversal/symlink defenses, secret exclusion, private storage, upload history/quota), project versions, analyzer with framework detection and fixtures. Then 3 (plans/adapters/orchestrator), 4 (web/API/code-quality engines), 5 (security/a11y/perf), 6 (defects/AI rules), 7 (regression/reports/PDF), 8 (Flutter/Android/deployment docs).
