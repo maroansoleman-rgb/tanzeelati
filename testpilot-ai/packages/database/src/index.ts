@@ -141,3 +141,4 @@ function userRow(r: Row): UserRow {
 function projectRow(r: Row): ProjectDTO {
   return { id: r.id as string, name: r.name as string, description: r.description as string, createdAt: r.created_at as string, updatedAt: r.updated_at as string };
 }
+export * from "./repos.ts";

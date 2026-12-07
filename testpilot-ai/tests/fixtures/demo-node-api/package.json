@@ -1,0 +1,2 @@
+{ "name": "demo-node-api", "version": "1.0.0", "main": "server.js", "scripts": { "start": "node server.js", "test": "echo \"no test specified\" && exit 1" },
+  "dependencies": { "express": "*", "lodash": "^4.17.0" }, "devDependencies": { "lodash": "^4.17.0" } }

@@ -1,2 +1,23 @@
-{ "name": "@testpilot/api", "version": "0.1.0", "private": true, "type": "module", "main": "src/server.ts",
-  "dependencies": { "@testpilot/shared": "*", "@testpilot/database": "*", "@testpilot/security-policy": "*", "fastify": "^5.2.0", "zod": "^3.24.0" } }
+{
+  "name": "@testpilot/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/server.ts",
+  "dependencies": {
+    "@testpilot/shared": "*",
+    "@testpilot/database": "*",
+    "@testpilot/security-policy": "*",
+    "fastify": "^5.2.0",
+    "zod": "^3.24.0",
+    "@fastify/multipart": "^9.0.0",
+    "@testpilot/project-importer": "*",
+    "@testpilot/project-analyzer": "*",
+    "@testpilot/test-orchestrator": "*",
+    "@testpilot/defect-manager": "*",
+    "@testpilot/report-generator": "*",
+    "@testpilot/ai-analyzer": "*",
+    "@testpilot/adapters": "*",
+    "@testpilot/engines": "*"
+  }
+}

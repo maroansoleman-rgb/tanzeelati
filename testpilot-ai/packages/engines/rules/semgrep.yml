@@ -1,0 +1,63 @@
+rules:
+  - id: tp.python.eval-exec
+    languages: [python]
+    severity: ERROR
+    message: "eval()/exec() on dynamic input can lead to code injection. Prefer ast.literal_eval or explicit dispatch."
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: tp.python.subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: "subprocess with shell=True is vulnerable to command injection. Pass an argument list and shell=False."
+    pattern-either:
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: os.system(...)
+  - id: tp.python.requests-verify-false
+    languages: [python]
+    severity: WARNING
+    message: "TLS certificate verification is disabled (verify=False)."
+    pattern: requests.$F(..., verify=False, ...)
+  - id: tp.python.pickle-loads
+    languages: [python]
+    severity: WARNING
+    message: "pickle can execute arbitrary code when loading untrusted data."
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+  - id: tp.python.yaml-unsafe-load
+    languages: [python]
+    severity: WARNING
+    message: "yaml.load without SafeLoader can construct arbitrary objects. Use yaml.safe_load."
+    pattern: yaml.load($X)
+  - id: tp.python.weak-hash
+    languages: [python]
+    severity: WARNING
+    message: "MD5/SHA1 are weak for security purposes. Use SHA-256 or a password hashing function."
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+  - id: tp.js.eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "eval()/new Function() executes dynamic code. Avoid it."
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: new Function(...)
+  - id: tp.js.child-process-exec
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "child_process.exec runs a shell; with dynamic input this allows command injection. Use execFile with an argument array."
+    pattern-either:
+      - pattern: $CP.exec(...)
+      - pattern: exec(...)
+  - id: tp.js.tls-reject-unauthorized
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "TLS verification disabled (rejectUnauthorized: false)."
+    pattern: "{..., rejectUnauthorized: false, ...}"
+  - id: tp.js.innerhtml
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Assigning to innerHTML can cause XSS if the value contains user input. Use textContent or sanitize."
+    pattern: $X.innerHTML = $Y

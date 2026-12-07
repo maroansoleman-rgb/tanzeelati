@@ -8,7 +8,7 @@ describe("migrations", () => {
     const db = mk();
     expect(db.migrate()).toEqual([]);
     const names = (db.raw.prepare("SELECT name FROM schema_migrations").all() as { name: string }[]).map((r) => r.name);
-    expect(names).toEqual(["001_init.sql"]);
+    expect(names).toEqual(["001_init.sql", "002_versions.sql", "003_testing.sql", "004_defects_reports.sql"]);
   });
   it("enforces foreign keys", () => {
     const db = mk();

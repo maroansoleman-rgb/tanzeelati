@@ -5,5 +5,5 @@
     "skipLibCheck": true, "noEmit": true, "types": ["node"], "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["apps/api/src", "packages/*/src", "tests"]
+  "include": ["apps/api/src", "packages/*/src", "workers/*/*.ts", "tests"]
 }

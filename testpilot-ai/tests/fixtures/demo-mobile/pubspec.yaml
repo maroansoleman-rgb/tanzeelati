@@ -1,0 +1,8 @@
+name: Demo-App
+description: DEMO FIXTURE flutter app
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  assets:
+    - assets/logo.png

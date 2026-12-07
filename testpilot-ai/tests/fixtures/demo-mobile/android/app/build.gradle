@@ -1,0 +1,5 @@
+android {
+    defaultConfig { minSdkVersion 16; targetSdkVersion 30 }
+    signingConfigs { release { storePassword "demo-pass-1234" } }
+    buildTypes { release { minifyEnabled false } }
+}
